@@ -9,9 +9,8 @@ const defaults = { auto:true, theme:'light', size:17, font:'serif' };
 let prefs;
 try { prefs={...defaults,...JSON.parse(localStorage.getItem('mdreader.preferences')||'{}')}; } catch {prefs={...defaults};}
 let library={name:'我的笔记本',items:[]}, doc=null, saved='', dirty=false, timer, queue=Promise.resolve(), currentMenu;
-const expanded=new Set(['旅行手记']), external=new Map();
-const filename=rel=>rel.split('/').at(-1);
-const allItems=()=>[...library.items,...external.values()];
+const external=new Map();
+const allItems=()=>[...new Map([...external.values(),...library.items].filter(item=>item.kind==='file').map(item=>[item.id,item])).values()];
 function run(fn) {
   const work=queue.then(fn);queue=work.catch(failure);return queue;
 }
@@ -70,17 +69,16 @@ function loadDoc(value) {
   doc=value||null;saved=doc?.text||'';dirty=false;
   $('#empty').hidden=!!doc;
   $$('.toolbar button').forEach(b=>b.disabled=!doc);
-  setImageContext(doc,library.imageRoot,true,true);setText(saved);$('#eol').textContent=doc?.eol||'LF';
+  setImageContext(doc,library.imageRoot,true,true);setText(saved,doc?.id);$('#eol').textContent=doc?.eol||'LF';
   $('#crumb').replaceChildren();
   if(doc) {
     if(!library.items.some(x=>x.id===doc.id))external.set(doc.id,{id:doc.id,rel:doc.rel,kind:'file',external:true});
     const parts=doc.rel.split('/'), ancestors=parts.slice(0,-1);
-    ancestors.forEach((_,i)=>expanded.add(ancestors.slice(0,i+1).join('/')));
     if(ancestors.length)$('#crumb').append(icon('folder'),node('span','',ancestors.join(' / ')),icon('chevron-right','sep'));
     $('#crumb').append(icon('file-text'),node('strong','',doc.name));
     localStorage.setItem('mdreader.last.'+library.name,doc.rel);
   } else $('#crumb').append(icon('notebook'),node('strong','',library.name));
-  state(doc?'已保存':'无文档');tree();
+  state(doc?'已保存':'无文档');
 }
 async function chooseDoc(id) {
   if(id===doc?.id)return;
@@ -90,37 +88,6 @@ async function firstDoc() {
   const items=library.items.filter(x=>x.kind==='file'),last=localStorage.getItem('mdreader.last.'+library.name);
   const first=items.find(x=>x.rel===last)||items.find(x=>x.rel==='旅行手记/山间漫步.md')||items[0];
   loadDoc(first?await api.read(first.id):null);
-}
-function tree() {
-  $('#library-name').textContent=library.name;
-  const container=$('#tree');container.replaceChildren();
-  const list=allItems();
-  // Group descendants recursively so files from a new folder stay beside their siblings.
-  function branch(prefix,depth) {
-    const direct=list.filter(x=>!x.external&&x.rel.split('/').slice(0,-1).join('/')===prefix);
-    direct.sort((a,b)=>Number(b.kind==='folder')-Number(a.kind==='folder'));
-    direct.forEach(item=>{
-      const row=treeRow(item,depth);container.append(row);
-      if(item.kind==='folder'&&expanded.has(item.rel))branch(item.rel,depth+1);
-    });
-  }
-  branch('',0);external.forEach(item=>container.append(treeRow(item,0)));
-  if(!list.some(x=>x.kind==='file'))container.append(node('p','muted-note','文件夹中还没有文档'));
-}
-function treeRow(item,depth) {
-  const isFolder=item.kind==='folder',selected=!isFolder&&item.id===doc?.id;
-  const row=node('button','tree-row'+(selected?' selected':''));
-  row.style.setProperty('--depth',depth);row.title=item.rel;
-  if(isFolder){
-    const open=expanded.has(item.rel);row.setAttribute('aria-expanded',String(open));
-    row.append(icon(open?'chevron-down':'chevron-right','arrow'),icon(open?'folder-open':'folder','file-icon'),node('span','',filename(item.rel)));
-    row.onclick=()=>{if(open)expanded.delete(item.rel);else expanded.add(item.rel);tree();};
-  } else {
-    const spacer=node('span','arrow'), name=filename(item.rel), pos=name.lastIndexOf('.');
-    const text=node('span','',pos>0?name.slice(0,pos):name);if(pos>0)text.append(node('span','extension',name.slice(pos)));
-    row.append(spacer,icon('file-text','file-icon'),text);row.onclick=()=>run(()=>switchDocument(()=>chooseDoc(item.id)));
-    if(selected)row.setAttribute('aria-current','page');
-  }return row;
 }
 async function newDoc() {
   const name=await promptName();if(!name||!await mayLeave())return;
@@ -133,7 +100,7 @@ async function openDoc() {
 async function openFolder() {
   if(!await mayLeave())return;
   const next=await api.folder();if(!next)return;
-  library=next;external.clear();expanded.clear();await firstDoc();
+  library=next;external.clear();await firstDoc();
 }
 async function reload() {
   if(!doc)return;
@@ -172,18 +139,28 @@ function settings(imagesOnly = false) {
     function options(label,key,pairs){const select=node('select');for(const [value,name] of pairs){const opt=node('option','',name);opt.value=value;select.append(opt);}select.value=String(prefs[key]);select.onchange=()=>{prefs[key]=key==='size'?Number(select.value):select.value;applyPrefs();};setting(label,select);}
     options('外观','theme',[['light','浅色'],['dark','深色']]);options('正文字体','font',[['serif','宋体'],['sans','黑体']]);options('正文字号','size',[[15,'15 px'],[17,'17 px'],[19,'19 px'],[21,'21 px']]);
     renderImageSetting();
+    if(native) {
+      const section=node('div','image-setting');
+      const choose=button('设置默认打开方式…','secondary',async()=>{
+        choose.disabled=true;
+        try {await native.defaultApps();notify('请在 Windows 设置中将 .md 的默认应用选为纸间 Interleaf');}
+        catch(e){failure(e);}
+        finally{choose.disabled=false;}
+      });
+      section.append(node('strong','','Markdown 文件关联'),node('p','image-root-help','设置后，双击 Markdown 文件即可用纸间打开。移动或更换便携版 EXE 后，可在这里重新设置。'),choose);
+      body.append(section);
+    }
   });
 }
 const menus={
   table:[['row-before','在上方插入行'],['row-after','在下方插入行'],['row-delete','删除当前行'],null,['col-before','在左侧插入列'],['col-after','在右侧插入列'],['col-delete','删除当前列']],
   insert:[[':table','表格','Ctrl+M'],[':code','代码块'],null,['inline-math','行内公式…'],['block-math','公式块…'],null,[':link','链接'],['image','图片…']],
-  file:[['new','新建文档','Ctrl+N'],['open','打开文件…','Ctrl+O'],['folder','打开文件夹…','Ctrl+Shift+O'],null,['save','保存','Ctrl+S'],['save-as','另存为…','Ctrl+Shift+S'],null,['print','打印 / 导出 PDF…','Ctrl+P']],
+  file:[['new','新建文档','Ctrl+N'],['open','打开文件…','Ctrl+O'],['folder','打开文件夹…','Ctrl+Shift+O'],...(native?[['reveal','在资源管理器中显示工作区']]:[]),null,['save','保存','Ctrl+S'],['save-as','另存为…','Ctrl+Shift+S'],null,['print','打印 / 导出 PDF…','Ctrl+P']],
   edit:[[':undo','撤销','Ctrl+Z'],[':redo','重做','Ctrl+Y'],null,['find','查找正文','Ctrl+F'],['quick','查找文档','Ctrl+K']],
   paragraph:[[':p','正文'],...Array.from({length:6},(_,i)=>[':h'+(i+1),'标题 '+(i+1)]),null,[':list','无序列表'],[':ordered-list','有序列表'],[':check','任务列表'],[':quote','引用'],[':code','代码块'],[':table','表格'],[':line','分隔线']],
   format:[[':bold','加粗','Ctrl+B'],[':italic','斜体','Ctrl+I'],[':strike','删除线'],[':inline-code','行内代码'],[':link','链接'],['image','图片…'],['image-root','图片根目录…']],
   view:[['source','切换源码模式','Ctrl+/'],['focus','切换专注模式','F8'],['sidebar','显示 / 隐藏侧栏','Ctrl+Shift+L'],null,['settings','偏好设置'],['keys','键盘快捷键']],
-  document:[['save','保存','Ctrl+S'],['save-as','另存为…'],['reload','重新载入'],['print','打印 / 导出 PDF…']],
-  workspace:[['folder','打开文件夹…'],['refresh','刷新文件列表'],...(native?[['reveal','在资源管理器中显示']]:[])]
+  document:[['save','保存','Ctrl+S'],['save-as','另存为…'],['reload','重新载入'],['print','打印 / 导出 PDF…']]
 };
 function hideMenu(){ $('#menu').hidden=true;currentMenu=null; }
 function showMenu(name,anchor,point){
@@ -215,9 +192,8 @@ async function act(key) {
     case 'save':if(doc&&await save())notify('文档已保存');return;
     case 'save-as':return saveAs();
     case 'reload':return reload();
-    case 'refresh':library=await api.list();tree();notify('文件列表已刷新');return;
     case 'reveal':return api.reveal();
-    case 'quick':{const id=await pickDocument(allItems());if(id)await chooseDoc(id);return;}
+    case 'quick':{library=await api.list();const id=await pickDocument(allItems());if(id)await chooseDoc(id);return;}
     case 'settings':return settings();
     case 'inline-math':case 'block-math':if(doc)return insertFormula(key==='block-math');return;
     case 'image-root':return settings(true);
@@ -231,7 +207,6 @@ async function act(key) {
     case 'find-prev':return findInDocument(-1);
     case 'find-next':return findInDocument(1);
     case 'find-close':closeFind();focusEditor();return;
-    case 'toggle-files':case 'toggle-outline':{const target=$(key==='toggle-files'?'#tree':'#outline');target.hidden=!target.hidden;$('[data-action="'+key+'"]').setAttribute('aria-expanded',String(!target.hidden));return;}
   }
 }
 const switching=new Set(['new','open','folder','save-as','quick','reload']);

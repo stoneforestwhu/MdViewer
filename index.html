@@ -21,14 +21,9 @@
     <div class="window-controls" hidden><button data-win="min" aria-label="最小化"><i data-i="minus"></i></button><button data-win="max" aria-label="最大化或还原"><i data-i="square"></i></button><button data-win="close" aria-label="关闭窗口"><i data-i="x"></i></button></div>
   </header>
   <div class="workspace">
-    <aside class="sidebar" aria-label="工作区">
-      <button class="book-selector" data-menu="workspace">
-        <span class="book-icon"><i data-i="notebook"></i></span><span class="book-copy"><small>工作区</small><strong id="library-name">我的笔记本</strong></span><i data-i="chevrons-up-down"></i>
-      </button>
-      <button class="quick-search" data-action="quick"><i data-i="search"></i><span>查找文档</span><kbd>Ctrl K</kbd></button>
+    <aside class="sidebar" aria-label="文档大纲">
       <div class="side-scroll">
-        <section class="file-section"><div class="section-label"><button class="section-toggle" data-action="toggle-files" aria-expanded="true"><i data-i="chevron-down"></i>文件</button><button class="icon tiny" data-action="new" title="新建文档" aria-label="新建文档"><i data-i="plus"></i></button></div><div id="tree"></div></section>
-        <section class="outline-section"><div class="section-label"><button class="section-toggle" data-action="toggle-outline" aria-expanded="true"><i data-i="chevron-down"></i>文档大纲</button><i data-i="list-tree"></i></div><div id="outline"></div></section>
+        <div id="outline"></div>
       </div>
       <div class="side-foot"><button data-action="settings"><i data-i="settings-2"></i>偏好设置</button><button class="icon" data-action="sidebar" aria-label="收起侧栏" title="收起侧栏"><i data-i="panel-left-close"></i></button></div>
     </aside>

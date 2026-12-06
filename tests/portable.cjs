@@ -30,10 +30,14 @@ async function main() {
   await fs.copyFile(artifact,executable);
   assert.deepEqual(await fs.readdir(standalone),['纸间便携版.exe']);
   const file=path.join(notes,'离线测试.md');
-  const initial='# 便携测试\n\n![图片](示例.png)\n\n~~~python\nprint("离线")\n~~~\n\n公式 $E=mc^2$。\n\n| 名称 | 数值 |\n| --- | --- |\n| 项目 | 1 |\n';
+  const initial='# 便携测试\n\n## 小节\n\n#### 子标题\n\n![图片](示例.png)\n\n~~~python\nprint("离线")\n~~~\n\n公式 $E=mc^2$。\n\n| 名称 | 数值 |\n| --- | --- |\n| 项目 | 1 |\n';
   await fs.copyFile(path.join(project,'assets/icon.png'),path.join(notes,'示例.png'));
   await fs.writeFile(file,initial);
   let child, browser;
+  const cache=path.join(profile,'Runtime');
+  const extraChildren=[];
+  const testEnv={...process.env,MDREADER_PROFILE:profile,TEMP:extracts,TMP:extracts};
+  delete testEnv.ELECTRON_RUN_AS_NODE;
   async function launch() {
     const port=await freePort();
     const env={...process.env,MDREADER_PROFILE:profile,TEMP:extracts,TMP:extracts};
@@ -57,6 +61,8 @@ async function main() {
     const p=context.pages()[0] || await context.waitForEvent('page');
     await p.waitForFunction(()=>document.title==='离线测试.md · 纸间');
     assert.equal(await p.locator('.brand em').innerText(),'Interleaf');
+    assert.equal(await p.locator('#tree,.book-selector,.quick-search,.file-section').count(),0);
+    await p.locator('.sidebar[aria-label="文档大纲"] #outline').getByText('便携测试',{exact:true}).waitFor();
     await p.waitForFunction(()=>document.querySelector('.vditor-ir img')?.naturalWidth===256);
     await p.locator('.vditor-ir .hljs-string').waitFor();
     await p.locator('.vditor-ir .katex').first().waitFor();
@@ -72,15 +78,50 @@ async function main() {
       assert.equal(code,0);
     } finally {clearTimeout(timeout);}
     child=null;browser=null;
-    assert.deepEqual(await fs.readdir(extracts),[],'launcher should clean its extracted runtime');
+    assert.deepEqual(await fs.readdir(extracts),[],'launcher should leave no temporary files');
   }
   try {
     let p=await launch();
+    const fold=p.getByRole('button',{name:'折叠 小节',exact:true});
+    const rootFold=p.getByRole('button',{name:'折叠 便携测试',exact:true});
+    await fold.click();
+    await rootFold.click();
+    assert.equal(await p.getByRole('button',{name:'小节',exact:true}).isVisible(),false);
+    await p.getByRole('button',{name:'展开 便携测试',exact:true}).press('Enter');
+    const unfold=p.getByRole('button',{name:'展开 小节',exact:true});
+    await unfold.waitFor();
+    assert.equal(await p.getByRole('button',{name:'子标题',exact:true}).isVisible(),false);
+    await p.keyboard.press('Control+/');
+    await unfold.waitFor();
+    await unfold.click();
+    await p.getByRole('button',{name:'子标题',exact:true}).click();
+    assert.equal(await p.locator('#source').evaluate(el=>el.selectionStart),initial.indexOf('#### 子标题'));
+    await p.keyboard.press('Control+/');
+    console.log('PASS nested outline folding, skipped levels, keyboard toggle and source jump');
     await p.keyboard.press('Control+/');
     await p.locator('#source').fill(initial+'\n保存成功。\n');
     await p.keyboard.press('Control+s');
     await p.waitForFunction(()=>document.querySelector('#save-state').textContent==='已保存');
     assert.match(await fs.readFile(file,'utf8'),/保存成功/);
+    const runtimeFiles=await fs.readdir(cache,{recursive:true});
+    const appArchive=runtimeFiles.find(name=>name.endsWith(path.join('resources','app.asar')));
+    assert.ok(appArchive,'cached application exists');
+    const archivePath=path.join(cache,appArchive);
+    const firstWrite=(await fs.stat(archivePath)).mtimeMs;
+    const nextFile=path.join(notes,'再次打开 中文 空格.md');
+    await fs.writeFile(nextFile,'# 第二份文档\n\n![图片](示例.png)\n');
+    const next=spawn(executable,[nextFile],{env:testEnv,stdio:'ignore'});
+    extraChildren.push(next);
+    const nextExit=once(next,'exit');
+    await p.waitForFunction(()=>document.title==='再次打开 中文 空格.md · 纸间',null,{timeout:60000});
+    assert.equal((await nextExit)[0],0);
+    // A shared extraction directory used to remove the running app's resources here.
+    assert.ok((await fs.stat(archivePath)).isFile());
+    await p.keyboard.press('Control+/');
+    await p.waitForFunction(()=>document.querySelector('.vditor-ir img')?.naturalWidth===256);
+    assert.deepEqual(await fs.readdir(cache,{recursive:true}),runtimeFiles,'second launch reuses cached runtime');
+    assert.equal((await fs.stat(archivePath)).mtimeMs,firstWrite);
+    console.log('PASS opening a second file while running, Chinese/spaces and cache reuse');
     await close(p);
     console.log('PASS isolated single EXE, offline resources, document open/save, runtime cleanup');
     const moved=path.join(temp,'移动后');
@@ -88,11 +129,13 @@ async function main() {
     const relocated=path.join(moved,'Interleaf.exe');
     await fs.rename(executable,relocated);executable=relocated;
     p=await launch();
+    assert.equal((await fs.stat(archivePath)).mtimeMs,firstWrite);
     await p.keyboard.press('Control+/');
     assert.match(await p.locator('#source').inputValue(),/保存成功/);
     await close(p);
     console.log('PASS renamed and relocated EXE, persistent document and profile, second launch');
   } finally {
+    for(const extra of extraChildren)if(extra.exitCode===null)await new Promise(resolve=>execFile('taskkill.exe',['/PID',String(extra.pid),'/T','/F'],resolve));
     if(child && child.exitCode===null) {
       await new Promise(resolve=>execFile('taskkill.exe',['/PID',String(child.pid),'/T','/F'],resolve));
     }

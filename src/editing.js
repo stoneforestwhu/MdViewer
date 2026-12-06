@@ -5,6 +5,9 @@ import { codeBlockAt, codeBody, codeInfo, initCodePicker, updateCodePicker } fro
 
 let editor, modelText = '', rawText = '', changed, sourceMode = false, headings = [];
 const source = $('#source');
+const foldsByDocument = new Map();
+let collapsed = new Set();
+let activeOutlineButton;
 const commands = ['headings','bold','italic','strike','inline-code','list','ordered-list','check','quote','link','code','line','undo','redo'];
 const tick = String.fromCharCode(96);
 export const isSource = () => sourceMode;
@@ -42,7 +45,9 @@ export function initEditor(onChange) {
     });
   });
 }
-export function setText(value) {
+export function setText(value, documentId) {
+  if (!foldsByDocument.has(documentId)) foldsByDocument.set(documentId, new Set());
+  collapsed = foldsByDocument.get(documentId);
   rawText=value;source.value=value;editor.setValue(value,true);modelText=editor.getValue();
   $('.vditor-ir').scrollTop=0;source.scrollTop=0;refreshOutline();stats();toolbarState();
 }
@@ -252,19 +257,93 @@ export function refreshOutline() {
     const content=el.cloneNode(true);content.querySelectorAll('[class*="vditor-ir__marker"]').forEach(n=>n.remove());
     return {level:+el.tagName[1],title:content.textContent.trim()||'未命名标题',el};
   });
-  const wrap=$('#outline');wrap.replaceChildren();
-  if(!headings.length) {wrap.append(node('p','muted-note','暂无标题'));return;}
-  const min=Math.min(...headings.map(h=>h.level));
-  headings.forEach((h,i)=>{
-    const btn=node('button','outline-row'+(i===0?' active':''),h.title);btn.style.setProperty('--depth',h.level-min);
-    btn.onclick=()=>{ if(sourceMode){source.focus();source.setSelectionRange(h.offset,h.offset);source.scrollTop=rawText.slice(0,h.offset).split('\n').length*parseFloat(getComputedStyle(source).lineHeight)-50;}else h.el.scrollIntoView({block:'start'});wrap.querySelector('.active')?.classList.remove('active');btn.classList.add('active'); };wrap.append(btn);
-  });highlightOutline();
+  const wrap = $('#outline');
+  wrap.replaceChildren();
+  activeOutlineButton = null;
+  if (!headings.length) {
+    wrap.append(node('p','muted-note','暂无标题'));
+    return;
+  }
+  const ancestors = [];
+  const counts = new Map();
+  for (const [index, heading] of headings.entries()) {
+    while (ancestors.length && ancestors.at(-1).level >= heading.level) ancestors.pop();
+    const parent = ancestors.at(-1);
+    // A path plus sibling occurrence distinguishes repeated titles in different chapters.
+    const identity = JSON.stringify([heading.level, heading.title.replace(/[\u200b]/g,'').trim()]);
+    const path = (parent?.key || '') + '/' + identity;
+    const occurrence = counts.get(path) || 0;
+    counts.set(path, occurrence + 1);
+    heading.key = path + ':' + occurrence;
+    heading.parent = parent;
+    const item = node('div','outline-item');
+    const line = node('div','outline-line');
+    const jump = node('button','outline-row',heading.title);
+    jump.title = heading.title;
+    heading.button = jump;
+    jump.onclick = () => {
+      if (sourceMode) {
+        source.focus();
+        source.setSelectionRange(heading.offset, heading.offset);
+        source.scrollTop = rawText.slice(0,heading.offset).split('\n').length * parseFloat(getComputedStyle(source).lineHeight) - 50;
+      } else heading.el.scrollIntoView({block:'start'});
+      markOutline(heading);
+    };
+    if (headings[index + 1]?.level > heading.level) {
+      const children = node('div','outline-children');
+      const toggle = node('button','outline-toggle');
+      children.id = 'outline-children-' + index;
+      heading.group = children;
+      toggle.setAttribute('aria-controls',children.id);
+      toggle.append(icon('chevron-down'));
+      const update = () => {
+        children.hidden = collapsed.has(heading.key);
+        toggle.setAttribute('aria-expanded',String(!children.hidden));
+        toggle.title = (children.hidden ? '展开 ' : '折叠 ') + heading.title;
+        toggle.setAttribute('aria-label',toggle.title);
+      };
+      toggle.onclick = () => {
+        if (children.hidden) collapsed.delete(heading.key);
+        else collapsed.add(heading.key);
+        update();
+        highlightOutline();
+      };
+      update();
+      line.append(toggle);
+      item.append(line,children);
+      ancestors.push(heading);
+    } else {
+      line.classList.add('outline-leaf');
+      item.append(line);
+    }
+    line.append(jump);
+    (parent?.group || wrap).append(item);
+  }
+  highlightOutline();
 }
+
+function markOutline(heading) {
+  for (let parent = heading.parent; parent; parent = parent.parent) {
+    if (parent.group.hidden) heading = parent;
+  }
+  if (heading.button === activeOutlineButton) return;
+  activeOutlineButton?.classList.remove('active');
+  activeOutlineButton?.removeAttribute('aria-current');
+  activeOutlineButton = heading.button;
+  activeOutlineButton.classList.add('active');
+  activeOutlineButton.setAttribute('aria-current','location');
+}
+
 function highlightOutline() {
-  if(sourceMode||!headings.length)return;
-  const top=$('.vditor-ir').getBoundingClientRect().top+60;
-  let active=0;headings.forEach((h,i)=>{if(h.el?.getBoundingClientRect().top<=top)active=i;});
-  [...$('#outline').children].forEach((b,i)=>b.classList.toggle('active',i===active));
+  if (!headings.length) return;
+  let current;
+  if (sourceMode) {
+    current = headings.findLast(h => h.offset <= source.selectionStart);
+  } else {
+    const top = $('.vditor-ir').getBoundingClientRect().top + 60;
+    current = headings.findLast(h => h.el.getBoundingClientRect().top <= top);
+  }
+  markOutline(current || headings[0]);
 }
 let lastFind='', occurrence=-1;
 export function findInDocument(direction=1, reset=false) {

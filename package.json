@@ -1,7 +1,7 @@
 {
   "name": "mdreader-markdown",
   "productName": "纸间",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "纸间本地 Markdown 编辑器",
   "author": "MdReader",
   "private": true,

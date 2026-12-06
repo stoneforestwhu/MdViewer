@@ -5,6 +5,8 @@ const { randomUUID } = require('node:crypto');
 const { root, resource, types } = require('./paths.cjs');
 const files = require('./files.cjs');
 const images = require('./images.cjs');
+const { createAssociations, executablePath } = require('./associations.cjs');
+const associations = createAssociations();
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'mdreader', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
 app.setName('纸间');
@@ -17,6 +19,16 @@ const filters = [{ name: 'Markdown 文档', extensions: ['md', 'markdown', 'mdow
 const waitForUi = [];
 let uiReady = false;
 const inputPath = args => args.filter(s => !s.startsWith('-') && files.markdown.test(s)).at(-1);
+let opening = Promise.resolve();
+function openIncoming() {
+  opening = opening.then(async () => {
+    while (uiReady && waitForUi.length) {
+      const file = waitForUi.shift();
+      try { win.webContents.send('mdreader:incoming', await docFromPath(file)); }
+      catch (e) { dialog.showErrorBox('打开文档失败', e.message); }
+    }
+  });
+}
 
 async function setup() {
   prefsFile = path.join(app.getPath('userData'), 'workspace.json');
@@ -60,14 +72,17 @@ function bind(name, fn) {
 }
 function handlers() {
   bind('init', async () => {
-    const state = await library();
-    if (initialFile) {
-      try { state.document = await docFromPath(initialFile); } catch (e) { state.error = e.message; }
-      initialFile = null;
+    if (!initialFile) return library();
+    const file = initialFile;
+    initialFile = null;
+    try {
+      // Ctrl+K lists the workspace on demand. A shell open only needs its target.
+      return { name:path.basename(workspace) || workspace, items:[], imageRoot, document:await docFromPath(file) };
+    } catch (e) {
+      return { ...await library(), error:e.message };
     }
-    return state;
   });
-  bind('ready', () => { uiReady = true; waitForUi.splice(0).forEach(file => win.webContents.send('mdreader:incoming', file)); });
+  bind('ready', () => { uiReady = true; openIncoming(); });
   bind('list', library);
   bind('read', id => files.read(id, workspace));
   bind('open', async () => {
@@ -121,6 +136,12 @@ function handlers() {
     return 'attachments/' + encodeURIComponent(name);
   });
   bind('reveal', () => shell.openPath(workspace));
+  bind('defaultApps', async () => {
+    if (!app.isPackaged) throw new Error('请在打包后的纸间中设置文件关联。');
+    await associations.register(executablePath());
+    const windows11 = Number(require('node:os').release().split('.')[2]) >= 22000;
+    await shell.openExternal('ms-settings:defaultapps' + (windows11 ? '?registeredAppUser=Interleaf' : ''));
+  });
   bind('link', async href => {
     const url = new URL(href);
     if (['https:', 'http:', 'mailto:'].includes(url.protocol)) await shell.openExternal(url.href);
@@ -170,21 +191,27 @@ function createWindow() {
   win.once('ready-to-show', () => win.show());
   win.loadURL('mdreader://editor/index.html');
 }
-if (!app.requestSingleInstanceLock()) app.quit();
+const launchFile = inputPath(process.argv.slice(app.isPackaged ? 1 : 2));
+initialFile = launchFile ? path.resolve(launchFile) : null;
+if (!app.requestSingleInstanceLock({file:initialFile})) app.quit();
 else {
-  initialFile = inputPath(process.argv.slice(app.isPackaged ? 1 : 2));
-  app.on('second-instance', async (_e, args, cwd) => {
-    if (!win) return;
-    if (win.isMinimized()) win.restore();
-    win.focus();
-    const file = inputPath(args);
+  app.on('second-instance', (_e, args, cwd, data) => {
+    if (win) {
+      if (win.isMinimized()) win.restore();
+      win.show();win.focus();
+    }
+    const file = typeof data?.file === 'string' ? data.file : inputPath(args);
     if (file) {
-      try {
-        const doc = await docFromPath(path.resolve(cwd, file));
-        if (uiReady) win.webContents.send('mdreader:incoming', doc); else waitForUi.push(doc);
-      } catch (e) { dialog.showErrorBox('打开文档失败', e.message); }
+      // A second launch can arrive before setup creates the first window.
+      waitForUi.push(path.resolve(cwd, file));
+      if (uiReady) openIncoming();
     }
   });
-  app.whenReady().then(async () => { await setup(); session.defaultSession.setPermissionRequestHandler((_wc, _perm, respond) => respond(false)); protocol.handle('mdreader', serve); handlers(); createWindow(); }).catch(e => { dialog.showErrorBox('纸间启动失败', e.message); app.quit(); });
+  app.whenReady().then(async () => {
+    await setup();
+    session.defaultSession.setPermissionRequestHandler((_wc, _perm, respond) => respond(false));
+    protocol.handle('mdreader', serve);handlers();createWindow();
+    if (app.isPackaged && !process.env.MDREADER_PROFILE) associations.refresh(executablePath()).catch(e=>console.error('文件关联更新失败：',e.message));
+  }).catch(e => { dialog.showErrorBox('纸间启动失败', e.message); app.quit(); });
   app.on('window-all-closed', () => app.quit());
 }

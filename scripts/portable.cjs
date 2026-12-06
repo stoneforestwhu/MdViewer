@@ -1,35 +1,32 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
-const { build, Platform, Arch } = require('electron-builder');
-const { build: packageApp } = require('./package.cjs');
+const { randomUUID } = require('node:crypto');
+const { promisify } = require('node:util');
+const { execFile } = require('node:child_process');
+const { getMakeNsisPath } = require('app-builder-lib/out/toolsets/windows');
+const { build } = require('./package.cjs');
 const pkg = require('../package.json');
 const root = path.resolve(__dirname,'..');
 
 async function portable() {
   const staging = await fs.mkdtemp(path.join(os.tmpdir(),'interleaf-portable-'));
   const output = path.resolve(process.argv[2] || path.join(root,'release'));
+  const name = 'Interleaf-' + pkg.version + '-Portable-x64.exe';
   try {
-    const unpacked = await packageApp(staging);
-    const artifacts = await build({
-      projectDir:root,
-      prepackaged:unpacked,
-      targets:Platform.WINDOWS.createTarget('portable',Arch.x64),
-      publish:'never',
-      config:{
-        appId:'MdReader.Zhijian.Desktop',
-        productName:'纸间',
-        electronVersion:pkg.devDependencies.electron,
-        directories:{output},
-        win:{executableName:'纸间',icon:path.join(root,'assets/icon.ico')},
-        portable:{
-          artifactName:'Interleaf-${version}-Portable-${arch}.${ext}',
-          requestExecutionLevel:'user',
-          unpackDirName:false
-        }
-      }
-    });
-    for (const artifact of artifacts) console.log(artifact);
+    const unpacked = await build(staging);
+    const compiler = await getMakeNsisPath();
+    const artifact = path.join(staging,name);
+    const defines = {
+      APP_DIR:unpacked, ARTIFACT:artifact, VERSION:pkg.version,
+      ICON:path.join(root,'assets','icon.ico'), BUILD_ID:pkg.version+'-'+randomUUID()
+    };
+    const args = Object.entries(defines).map(([key,value]) => '/D'+key+'='+value);
+    args.push(path.join(__dirname,'portable.nsi'));
+    await promisify(execFile)(compiler.path,args,{env:{...process.env,...compiler.env},windowsHide:true});
+    await fs.mkdir(output,{recursive:true});
+    await fs.copyFile(artifact,path.join(output,name));
+    console.log(path.join(output,name));
   } finally {
     if (path.dirname(staging)===os.tmpdir() && path.basename(staging).startsWith('interleaf-portable-')) {
       await fs.rm(staging,{recursive:true,force:true,maxRetries:5,retryDelay:300});
