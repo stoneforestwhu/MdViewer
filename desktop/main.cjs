@@ -1,0 +1,190 @@
+const { app, BrowserWindow, dialog, ipcMain, protocol, shell, Menu, session } = require('electron');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { root, resource, types } = require('./paths.cjs');
+const files = require('./files.cjs');
+const images = require('./images.cjs');
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'mdreader', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
+app.setName('纸间');
+app.setAppUserModelId('MdReader.Zhijian.Desktop');
+app.setPath('userData', process.env.MDREADER_PROFILE ? path.resolve(process.env.MDREADER_PROFILE) : path.join(app.getPath('appData'), 'MdReader-Zhijian'));
+let win, workspace, prefsFile, initialFile;
+let imageRoot = '';
+let canClose = false;
+const filters = [{ name: 'Markdown 文档', extensions: ['md', 'markdown', 'mdown', 'mkd', 'txt'] }];
+const waitForUi = [];
+let uiReady = false;
+const inputPath = args => args.filter(s => !s.startsWith('-') && files.markdown.test(s)).at(-1);
+
+async function setup() {
+  prefsFile = path.join(app.getPath('userData'), 'workspace.json');
+  const library = path.join(app.getPath('userData'), '我的笔记本');
+  const marker = path.join(app.getPath('userData'), '.examples-initialized');
+  await fs.mkdir(library, { recursive: true });
+  if (!(await fs.stat(marker).catch(() => null))) {
+    const examples = require('../src/examples.json');
+    for (const [rel, contents] of Object.entries(examples)) {
+      const dest = path.join(library, rel);
+      await fs.mkdir(path.dirname(dest), { recursive: true });
+      await fs.writeFile(dest, contents, { flag: 'wx' }).catch(e => { if (e.code !== 'EEXIST') throw e; });
+    }
+    await fs.copyFile(path.join(root, 'assets/alpine-lake.jpg'), path.join(library, '旅行手记/alpine-lake.jpg'), require('node:fs').constants.COPYFILE_EXCL).catch(e => { if (e.code !== 'EEXIST') throw e; });
+    await fs.writeFile(marker, '1');
+  }
+  workspace = library;
+  try {
+    const saved = JSON.parse(await fs.readFile(prefsFile, 'utf8'));
+    if (typeof saved.imageRoot === 'string' && path.isAbsolute(saved.imageRoot)) imageRoot = saved.imageRoot;
+    if ((await fs.stat(saved.root)).isDirectory()) workspace = saved.root;
+  } catch {}
+}
+async function library() {
+  return { name: path.basename(workspace) || workspace, items: await files.list(workspace), imageRoot };
+}
+async function persistPaths(folder, pictures) {
+  await files.write(prefsFile, Buffer.from(JSON.stringify({ root:folder, imageRoot:pictures })));
+  workspace = folder;
+  imageRoot = pictures;
+}
+async function docFromPath(file) {
+  if (!file || !files.markdown.test(file)) throw new Error('请选择 Markdown 或纯文本文件。');
+  return files.read(files.register(await fs.realpath(file)), workspace);
+}
+function bind(name, fn) {
+  ipcMain.handle('mdreader:' + name, async (event, ...args) => {
+    if (event.senderFrame !== win.webContents.mainFrame || event.senderFrame.url !== 'mdreader://editor/index.html') throw new Error('无效的窗口。');
+    return fn(...args);
+  });
+}
+function handlers() {
+  bind('init', async () => {
+    const state = await library();
+    if (initialFile) {
+      try { state.document = await docFromPath(initialFile); } catch (e) { state.error = e.message; }
+      initialFile = null;
+    }
+    return state;
+  });
+  bind('ready', () => { uiReady = true; waitForUi.splice(0).forEach(file => win.webContents.send('mdreader:incoming', file)); });
+  bind('list', library);
+  bind('read', id => files.read(id, workspace));
+  bind('open', async () => {
+    const { filePaths } = await dialog.showOpenDialog(win, { title: '打开 Markdown 文件', properties: ['openFile'], filters });
+    return filePaths[0] && docFromPath(filePaths[0]);
+  });
+  bind('drop', file => docFromPath(file));
+  bind('folder', async () => {
+    const { filePaths } = await dialog.showOpenDialog(win, { title: '打开工作区文件夹', properties: ['openDirectory'] });
+    if (!filePaths[0]) return;
+    const chosen = await fs.realpath(filePaths[0]);
+    const items = await files.list(chosen);
+    await persistPaths(chosen, imageRoot);
+    return { name: path.basename(chosen) || chosen, items, imageRoot };
+  });
+  bind('imageRoot', async reset => {
+    if (reset) await persistPaths(workspace, '');
+    else {
+      const {filePaths} = await dialog.showOpenDialog(win, { title:'选择图片根目录', defaultPath:imageRoot || workspace, properties:['openDirectory'] });
+      if (filePaths[0]) await persistPaths(workspace, await fs.realpath(filePaths[0]));
+    }
+    return imageRoot;
+  });
+  bind('new', async (name, sibling) => {
+    if (typeof name !== 'string' || !name.trim() || /[<>:"/\\|?*\x00-\x1f]/.test(name) || /[. ]$/.test(name) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name)) throw new Error('请输入有效的文件名。');
+    const dir = sibling && files.within(workspace, files.locate(sibling)) ? path.dirname(files.locate(sibling)) : workspace;
+    const file = path.join(dir, files.markdown.test(name) ? name : name + '.md');
+    try { await fs.writeFile(file, '', { flag: 'wx' }); } catch (e) { if (e.code === 'EEXIST') throw new Error('此目录中已有同名文件。'); throw e; }
+    return docFromPath(file);
+  });
+  bind('save', doc => files.write(files.locate(doc.id), files.encode(doc), doc.revision));
+  bind('saveAs', async doc => {
+    const { filePath } = await dialog.showSaveDialog(win, { title: '文档另存为', defaultPath: path.join(path.dirname(files.locate(doc.id)), doc.name), filters });
+    if (!filePath) return;
+    await files.write(filePath, files.encode(doc));
+    return files.read(files.register(filePath), workspace);
+  });
+  bind('attach', async (id, frontMatter) => {
+    const { filePaths } = await dialog.showOpenDialog(win, { title: '插入图片', properties: ['openFile'], filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif'] }] });
+    if (!filePaths[0]) return;
+    const location = images.context(files.locate(id), workspace, imageRoot, frontMatter);
+    if (location.custom && files.within(location.root, filePaths[0])) {
+      return '/' + path.relative(location.root, filePaths[0]).split(path.sep).map(encodeURIComponent).join('/');
+    }
+    const dir = location.dir;
+    if (files.within(dir, filePaths[0])) return path.relative(dir, filePaths[0]).split(path.sep).map(encodeURIComponent).join('/');
+    const attachments = path.join(dir, 'attachments');
+    await fs.mkdir(attachments, { recursive: true });
+    const name = randomUUID().slice(0, 8) + '-' + path.basename(filePaths[0]);
+    await fs.copyFile(filePaths[0], path.join(attachments, name));
+    return 'attachments/' + encodeURIComponent(name);
+  });
+  bind('reveal', () => shell.openPath(workspace));
+  bind('link', async href => {
+    const url = new URL(href);
+    if (['https:', 'http:', 'mailto:'].includes(url.protocol)) await shell.openExternal(url.href);
+  });
+  bind('print', () => { win.webContents.print({ printBackground: true }); });
+  bind('window', action => {
+    if (action === 'min') win.minimize();
+    if (action === 'max') win.isMaximized() ? win.unmaximize() : win.maximize();
+    if (action === 'close') win.close();
+  });
+  bind('closed', () => { canClose = true; win.close(); });
+}
+async function serve(request) {
+  const url = new URL(request.url);
+  if (url.host !== 'editor') return new Response(null, { status: 404 });
+  let file;
+  try {
+    if (url.pathname.startsWith('/media/')) {
+      const [, , id, context, ...parts] = url.pathname.split('/');
+      const doc = files.locate(id);
+      let reference = url.searchParams.get('src'), override = url.searchParams.get('root');
+      if (context) {
+        // Relative URLs are normalized by Chromium before the protocol handler sees them.
+        const absolute = path.join(path.parse(doc).root, ...parts.map(decodeURIComponent));
+        reference = encodeURIComponent(path.relative(path.dirname(doc), absolute));
+        override = decodeURIComponent(context.slice(context.indexOf('~') + 1));
+      }
+      if (!reference) return new Response(null, { status:400 });
+      const image = await images.resolveImage(reference, images.context(doc, workspace, imageRoot, override));
+      if (!image) return new Response(null, { status:404 });
+      return new Response(image.bytes, { headers:{ 'Content-Type':image.type, 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff', 'Content-Security-Policy':"sandbox; default-src 'none'; style-src 'unsafe-inline'" } });
+    }
+    file = resource(decodeURIComponent(url.pathname));
+    if (!file) return new Response(null, { status: 404 });
+    return new Response(await fs.readFile(file), { headers: { 'Content-Type': types[path.extname(file).toLowerCase()] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' } });
+  } catch { return new Response(null, { status: 404 }); }
+}
+function createWindow() {
+  win = new BrowserWindow({ width: 1320, height: 880, minWidth: 700, minHeight: 480, frame: false, show: false,
+    backgroundColor: '#fcfbf8', title: '纸间', icon: path.join(root, 'assets/icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false } });
+  Menu.setApplicationMenu(null);
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', e => e.preventDefault());
+  win.webContents.on('will-frame-navigate', e => e.preventDefault());
+  win.on('close', e => { if (!canClose && uiReady) { e.preventDefault(); win.webContents.send('mdreader:closing'); } });
+  win.once('ready-to-show', () => win.show());
+  win.loadURL('mdreader://editor/index.html');
+}
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  initialFile = inputPath(process.argv.slice(app.isPackaged ? 1 : 2));
+  app.on('second-instance', async (_e, args, cwd) => {
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.focus();
+    const file = inputPath(args);
+    if (file) {
+      try {
+        const doc = await docFromPath(path.resolve(cwd, file));
+        if (uiReady) win.webContents.send('mdreader:incoming', doc); else waitForUi.push(doc);
+      } catch (e) { dialog.showErrorBox('打开文档失败', e.message); }
+    }
+  });
+  app.whenReady().then(async () => { await setup(); session.defaultSession.setPermissionRequestHandler((_wc, _perm, respond) => respond(false)); protocol.handle('mdreader', serve); handlers(); createWindow(); }).catch(e => { dialog.showErrorBox('纸间启动失败', e.message); app.quit(); });
+  app.on('window-all-closed', () => app.quit());
+}

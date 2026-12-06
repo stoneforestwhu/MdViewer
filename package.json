@@ -1,0 +1,25 @@
+{
+  "name": "mdreader-markdown",
+  "productName": "纸间",
+  "version": "1.0.6",
+  "description": "纸间本地 Markdown 编辑器",
+  "author": "MdReader",
+  "private": true,
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dev": "node scripts/serve.cjs",
+    "build": "node scripts/package.cjs",
+    "build:portable": "node scripts/portable.cjs"
+  },
+  "dependencies": {
+    "lucide": "npm:lucide-static@0.468.0",
+    "vditor": "3.11.3"
+  },
+  "devDependencies": {
+    "@electron/packager": "18.4.4",
+    "electron": "45.2.3",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.55.0"
+  }
+}

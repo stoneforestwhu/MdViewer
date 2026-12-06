@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; font-src 'self' data:; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'self'">
+  <base id="doc-base" href="/">
+  <title>纸间 · Markdown 编辑器</title>
+  <link rel="icon" href="/assets/mark.svg">
+  <link rel="stylesheet" href="/vendor/vditor/index.css">
+  <link id="vditorKatexStyle" rel="stylesheet" href="/vendor/vditor/dist/js/katex/katex.min.css">
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <header class="titlebar">
+    <div class="brand"><img src="/assets/mark.svg" alt=""><span>纸间</span><em>Interleaf</em></div>
+    <nav class="app-menus" aria-label="应用菜单">
+      <button data-menu="file">文件</button><button data-menu="edit">编辑</button><button data-menu="insert">插入</button><button data-menu="paragraph">段落</button><button data-menu="format">格式</button><button data-menu="view">视图</button>
+    </nav>
+    <div class="title-spacer"></div><button class="icon help-top" data-action="keys" title="快捷键" aria-label="快捷键"><i data-i="keyboard"></i></button>
+    <div class="window-controls" hidden><button data-win="min" aria-label="最小化"><i data-i="minus"></i></button><button data-win="max" aria-label="最大化或还原"><i data-i="square"></i></button><button data-win="close" aria-label="关闭窗口"><i data-i="x"></i></button></div>
+  </header>
+  <div class="workspace">
+    <aside class="sidebar" aria-label="工作区">
+      <button class="book-selector" data-menu="workspace">
+        <span class="book-icon"><i data-i="notebook"></i></span><span class="book-copy"><small>工作区</small><strong id="library-name">我的笔记本</strong></span><i data-i="chevrons-up-down"></i>
+      </button>
+      <button class="quick-search" data-action="quick"><i data-i="search"></i><span>查找文档</span><kbd>Ctrl K</kbd></button>
+      <div class="side-scroll">
+        <section class="file-section"><div class="section-label"><button class="section-toggle" data-action="toggle-files" aria-expanded="true"><i data-i="chevron-down"></i>文件</button><button class="icon tiny" data-action="new" title="新建文档" aria-label="新建文档"><i data-i="plus"></i></button></div><div id="tree"></div></section>
+        <section class="outline-section"><div class="section-label"><button class="section-toggle" data-action="toggle-outline" aria-expanded="true"><i data-i="chevron-down"></i>文档大纲</button><i data-i="list-tree"></i></div><div id="outline"></div></section>
+      </div>
+      <div class="side-foot"><button data-action="settings"><i data-i="settings-2"></i>偏好设置</button><button class="icon" data-action="sidebar" aria-label="收起侧栏" title="收起侧栏"><i data-i="panel-left-close"></i></button></div>
+    </aside>
+    <main class="main">
+      <div class="document-bar">
+        <button class="icon restore-side" data-action="sidebar" aria-label="显示侧栏" title="显示侧栏"><i data-i="panel-left-open"></i></button>
+        <div class="crumb" id="crumb"></div><span class="grow"></span><span class="save-state" id="save-state" role="status"><span></span>已保存</span>
+        <button class="icon doc-options" data-menu="document" aria-label="文档操作" title="文档操作"><i data-i="ellipsis"></i></button>
+      </div>
+      <div class="toolbar" aria-label="编辑工具栏">
+        <button class="paragraph-type" data-menu="paragraph"><span id="block-label">正文</span><i data-i="chevron-down"></i></button><span class="divider"></span>
+        <button class="icon" data-cmd="bold" title="加粗 (Ctrl+B)" aria-label="加粗"><i data-i="bold"></i></button><button class="icon" data-cmd="italic" title="斜体 (Ctrl+I)" aria-label="斜体"><i data-i="italic"></i></button><button class="icon" data-cmd="strike" title="删除线" aria-label="删除线"><i data-i="strikethrough"></i></button><button class="icon" data-cmd="inline-code" title="行内代码" aria-label="行内代码"><i data-i="code"></i></button>
+        <span class="divider"></span><button class="icon" data-cmd="list" title="无序列表" aria-label="无序列表"><i data-i="list"></i></button><button class="icon" data-cmd="check" title="任务列表" aria-label="任务列表"><i data-i="list-checks"></i></button><button class="icon" data-cmd="quote" title="引用" aria-label="引用"><i data-i="quote"></i></button>
+        <span class="divider"></span><button class="icon" data-cmd="link" title="插入链接" aria-label="插入链接"><i data-i="link-2"></i></button><button class="icon" data-action="image" title="插入图片" aria-label="插入图片"><i data-i="image"></i></button><span class="divider undo-group"></span><button class="icon undo-group" data-cmd="undo" title="撤销 (Ctrl+Z)" aria-label="撤销"><i data-i="undo-2"></i></button><button class="icon undo-group" data-cmd="redo" title="重做" aria-label="重做"><i data-i="redo-2"></i></button>
+        <span class="grow"></span><button class="mode-btn" data-action="source" title="切换源码模式 (Ctrl+/)"><i data-i="square-code"></i><span>源码</span></button><button class="icon focus-btn" data-action="focus" title="专注模式 (F8)" aria-label="专注模式"><i data-i="scan"></i></button>
+      </div>
+      <div id="findbar" hidden><i data-i="search"></i><input id="find-query" aria-label="查找正文" placeholder="查找正文"><span id="find-result"></span><button class="icon" data-action="find-prev" aria-label="上一个"><i data-i="chevron-up"></i></button><button class="icon" data-action="find-next" aria-label="下一个"><i data-i="chevron-down"></i></button><button class="icon" data-action="find-close" aria-label="关闭查找"><i data-i="x"></i></button></div>
+      <div class="paper-area"><div id="editor"></div><textarea id="source" hidden spellcheck="false" aria-label="Markdown 源码"></textarea><div id="empty" hidden><img src="/assets/mark.svg" alt=""><h1>开始写作</h1><button class="primary" data-action="new">新建文档</button><button data-action="open">打开文件</button></div></div>
+    </main>
+  </div>
+  <footer class="statusbar"><div class="local-status"><span class="status-dot"></span><span id="local-label">本地工作区</span></div><div class="doc-stats"><i data-i="text"></i><span id="word-count">0 字</span><span class="status-divider"></span><span id="read-time">约 1 分钟阅读</span></div><div class="grow"></div>
+    <label id="code-language-control" hidden>代码语言<select id="code-language" aria-label="代码块语言"></select></label>
+    <span id="eol">LF</span><span>UTF-8</span><span class="status-divider"></span><button data-action="source" id="mode-status"><i data-i="pen-line"></i><span>即时编辑</span></button><button class="leave-focus" data-action="focus" hidden>退出专注</button></footer>
+  <div class="popup" id="menu" role="menu" hidden></div>
+  <dialog id="dialog"><div id="dialog-body"></div></dialog>
+  <div id="toast" role="status" hidden></div>
+  <script id="vditorHljsScript" src="/vendor/vditor/dist/js/highlight.js/highlight.min.js"></script>
+  <script id="vditorHljsThirdScript" src="/vendor/vditor/dist/js/highlight.js/third-languages.js"></script>
+  <script id="vditorKatexScript" src="/vendor/vditor/dist/js/katex/katex.min.js"></script>
+  <script id="vditorKatexChemScript" src="/vendor/vditor/dist/js/katex/mhchem.min.js"></script>
+  <script id="vditorIconScript" src="/vendor/vditor/dist/js/icons/ant.js"></script><script src="/vendor/vditor/index.min.js"></script><script type="module" src="/src/app.js"></script>
+</body></html>
