@@ -74,18 +74,40 @@ dialog{padding:0;width:min(420px,90vw)}dialog::backdrop{background:#26342838}#di
 #editor .vditor-reset table th:not([align]){text-align:left}
 #editor .vditor-reset table td code,#editor .vditor-reset table th code{white-space:break-spaces;overflow-wrap:anywhere}
 @media screen {
-  :root{--code-paper:#e9eeeb;--code-border:#bac8be}
-  .night{--code-paper:#191f1d;--code-border:#48584f}
+  :root{--code-paper:#f8f8f8;--code-border:#e1e4e8;--code-ink:#24292e;--code-gutter:#747b84}
+  .night{--code-paper:#202328;--code-border:#3b4047;--code-ink:#e6e9ed;--code-gutter:#939ba5}
   #editor .vditor-ir div[data-type="code-block"]{
-    background:var(--code-paper);border:1px solid var(--code-border);border-radius:6px;
-    padding:8px 14px;margin:.85em 0;line-height:1.55
+    --gutter-width:3.5em;
+    background:var(--code-paper);border:1px solid var(--code-border);border-radius:4px;
+    padding:6px 10px 6px 0;margin:.6em 0;font:14px/1.6 Consolas,monospace;letter-spacing:0
   }
+  #editor .vditor-ir div[data-type="code-block"]::before,
+  #editor .vditor-ir div[data-type="code-block"]::after{content:none}
+  #editor .vditor-reset p:has(+ div[data-type="code-block"]){margin-bottom:.6em}
+  #editor .vditor-reset div[data-type="code-block"] + :is(h1,h2,h3,h4,h5,h6){margin-top:.6em}
+  #editor .vditor-ir div[data-type="code-block"] > [data-type="code-block-info"]{position:absolute;opacity:0;pointer-events:none}
+  #editor .vditor-ir div[data-type="code-block"].editing-code-info > [data-type="code-block-info"]{position:static;opacity:1}
+  #editor .vditor-ir div[data-type="code-block"].vditor-ir__node--expand.editing-code-info > [data-type="code-block-open-marker"]{display:inline;padding-left:10px;color:var(--code-gutter)}
   #editor .vditor-ir div[data-type="code-block"] > pre,
-  #editor .vditor-ir div[data-type="code-block"] > pre > code{background:transparent}
-  #editor .vditor-ir div[data-type="code-block"] > pre > code{padding:0;color:var(--ink)}
-  #editor .vditor-ir div[data-type="code-block"] > .vditor-ir__preview{margin:0}
+  #editor .vditor-ir div[data-type="code-block"] > pre > code{margin:0;background:transparent}
+  #editor .vditor-ir div[data-type="code-block"] > .vditor-ir__preview:has(> code){min-height:1lh}
+  #editor .vditor-ir div[data-type="code-block"] > pre > code{min-height:1lh;padding:0;color:var(--code-ink)}
+  #editor .vditor-ir div[data-type="code-block"].vditor-ir__node--expand > .vditor-ir__marker--pre{position:relative;display:block}
   #editor .vditor-ir div[data-type="code-block"]:not(.vditor-ir__node--expand) > .vditor-ir__marker{display:none}
+  #editor .vditor-ir div[data-type="code-block"] > .vditor-ir__marker--pre > code{margin-left:var(--gutter-width);white-space:pre}
+  #editor .vditor-ir div[data-type="code-block"] > pre > .vditor-linenumber{padding-left:var(--gutter-width)!important}
+  #editor .vditor-ir div[data-type="code-block"] > .vditor-ir__marker--pre::before,
+  #editor .vditor-ir .vditor-linenumber__rows{
+    position:absolute;top:0;left:0;box-sizing:border-box;width:calc(var(--gutter-width) - .7em);border-right:1px solid var(--code-border);
+    color:var(--code-gutter);text-align:right;pointer-events:none;user-select:none
+  }
+  #editor .vditor-ir div[data-type="code-block"] > .vditor-ir__marker--pre::before{
+    content:attr(data-line-numbers);white-space:pre;padding-right:.6em
+  }
+  #editor .vditor-ir .vditor-linenumber__rows > span::before,
+  #editor .vditor-ir .vditor-linenumber__rows:empty::before{color:inherit;padding-right:.6em}
+  #editor .vditor-ir .vditor-linenumber__rows:empty::before{content:"1"}
 }
 #code-language-control{display:inline-flex;align-items:center;gap:5px;background:var(--code-paper);color:var(--body);font:11px/1.4 var(--font-ui)}
-#code-language{max-width:145px;border:1px solid var(--code-border);border-radius:4px;padding:2px 5px;background:var(--paper);color:var(--ink);cursor:pointer}
+#code-language{width:88px;border:1px solid var(--code-border);border-radius:4px;padding:2px 5px;background:var(--paper);color:var(--ink);cursor:pointer}
 #code-language-control.on-block{position:fixed;z-index:3}

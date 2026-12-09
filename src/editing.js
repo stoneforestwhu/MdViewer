@@ -28,7 +28,7 @@ export function initEditor(onChange) {
       cache:{enable:false}, toolbar:commands, placeholder:'开始写作…',
       hint:{emojiPath:'/vendor/vditor/dist/images/emoji'}, typewriterMode:false,
       link:{isOpen:false}, image:{isPreview:false},
-      preview:{delay:100, hljs:{style:codeTheme()}, theme:{path:'/vendor/vditor/dist/css/content-theme'}, markdown:{sanitize:true, autoSpace:false}, math:{inlineDigit:true}},
+      preview:{delay:100, hljs:{style:codeTheme(), langs:[], lineNumber:true}, theme:{path:'/vendor/vditor/dist/css/content-theme'}, markdown:{sanitize:true, autoSpace:false}, math:{inlineDigit:true}},
       input:()=>{ if (!sourceMode) sync(); },
       after:()=>{
         editor.vditor.lute.SetImgPathAllowSpace(true);
@@ -39,6 +39,15 @@ export function initEditor(onChange) {
         source.addEventListener('selectionchange',toolbarState);
         source.addEventListener('input',toolbarState);
         initCodePicker(setCodeLanguage);
+        // Vditor puts its insertion caret in the fence's language field.
+        // The menu, toolbar and keyboard shortcut all invoke this same button.
+        $('.vditor-toolbar [data-type="code"]').addEventListener('click',()=>{
+          const selection=window.getSelection(), block=codeBlockAt(selection.anchorNode);
+          if (block && codeInfo(block)?.contains(selection.anchorNode)) {
+            const body=codeBody(block);
+            selection.collapse(body.firstChild || body,0);
+          }
+        });
         document.addEventListener('selectionchange',toolbarState);
         resolve();
       }

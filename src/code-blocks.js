@@ -67,6 +67,42 @@ function setPickerValue(value) {
   picker.value=value;
 }
 
+function preservePreviewSelection(event) {
+  const active=codeBlockAt(event.target);
+  if (!active || active.classList.contains('vditor-ir__node--expand') || event.target.closest('.vditor-copy')) return;
+  const preview=active.querySelector(':scope > .vditor-ir__preview > code');
+  const selection=window.getSelection();
+  if (!preview?.contains(selection.anchorNode) || !preview.contains(selection.focusNode)) return;
+  const raw=codeBody(active);
+  if (!raw) return;
+
+  // Highlighting splits the preview into spans. Map the browser's selection
+  // to the same text offsets before Vditor moves its caret to the block start.
+  function editablePoint(node, offset) {
+    const prefix=new Range();
+    prefix.selectNodeContents(preview);
+    prefix.setEnd(node,offset);
+    let remaining=prefix.toString().length;
+    const walker=document.createTreeWalker(raw,NodeFilter.SHOW_TEXT);
+    for (let text=walker.nextNode();text;text=walker.nextNode()) {
+      if (remaining<=text.length) return [text,remaining];
+      remaining-=text.length;
+    }
+    return [raw,raw.childNodes.length];
+  }
+  const anchor=editablePoint(selection.anchorNode,selection.anchorOffset);
+  const focus=selection.isCollapsed ? anchor : editablePoint(selection.focusNode,selection.focusOffset);
+  const left=preview.scrollLeft, top=preview.getBoundingClientRect().top-preview.scrollTop;
+  const pane=event.currentTarget;
+  // The child editor expands the block during bubbling. Restore the selection
+  // synchronously on the same click so the next keystroke uses it immediately.
+  pane.addEventListener('click',()=>{
+    raw.scrollLeft=left;
+    selection.setBaseAndExtent(...anchor,...focus);
+    pane.scrollTop+=raw.getBoundingClientRect().top-top;
+  },{once:true});
+}
+
 export function initCodePicker(onChange) {
   picker.add(new Option('未指定',''));
   picker.add(new Option('纯文本','plaintext'));
@@ -81,7 +117,9 @@ export function initCodePicker(onChange) {
   }
   picker.append(more);
   picker.onchange=()=>onChange(picker.value,block,sourceFence,bodyRange);
-  document.querySelector('.vditor-ir').addEventListener('scroll',positionPicker,{passive:true});
+  const pane=document.querySelector('.vditor-ir');
+  pane.addEventListener('click',preservePreviewSelection,true);
+  pane.addEventListener('scroll',positionPicker,{passive:true});
   window.addEventListener('resize',positionPicker);
   blockResize.observe(document.querySelector('.paper-area'));
   document.addEventListener('load',event=>{
@@ -92,7 +130,14 @@ export function initCodePicker(onChange) {
 function positionPicker() {
   if (!block?.isConnected) {control.classList.remove('on-block');return;}
   const rect=block.getBoundingClientRect(), area=document.querySelector('.paper-area').getBoundingClientRect();
-  control.classList.toggle('on-block',rect.top>=area.top && rect.top+24<=area.bottom);
+  let fits=rect.top>=area.top && rect.top+24<=area.bottom;
+  const first=codeBody(block)?.firstChild;
+  if (fits && first?.nodeType===Node.TEXT_NODE) {
+    const line=new Range(), end=first.data.indexOf('\n');
+    line.setStart(first,0);line.setEnd(first,end<0 ? first.length : end);
+    fits=line.getBoundingClientRect().right+control.offsetWidth+16<=rect.right;
+  }
+  control.classList.toggle('on-block',fits);
   control.style.top=(rect.top+4)+'px';
   control.style.right=(document.documentElement.clientWidth-rect.right+8)+'px';
 }
@@ -117,7 +162,17 @@ export function updateCodePicker(active, source) {
   control.hidden=!active && !sourceFence;
   if (active) {
     const selection=window.getSelection();
-    if (selection.rangeCount && codeBody(active)?.contains(selection.getRangeAt(0).commonAncestorContainer)) bodyRange=selection.getRangeAt(0).cloneRange();
+    active.classList.toggle('editing-code-info',codeInfo(active)?.contains(selection.anchorNode) === true);
+    const raw=codeBody(active);
+    if (selection.rangeCount && raw?.contains(selection.getRangeAt(0).commonAncestorContainer)) {
+      bodyRange=selection.getRangeAt(0).cloneRange();
+      // Vditor replaces the code element on input, resetting its horizontal scroll.
+      if (bodyRange.collapsed && raw.scrollWidth>raw.clientWidth) {
+        const caret=bodyRange.getBoundingClientRect(), box=raw.getBoundingClientRect();
+        if (caret.height && caret.left<box.left) raw.scrollLeft+=caret.left-box.left;
+        else if (caret.height && caret.right>box.right) raw.scrollLeft+=caret.right-box.right+1;
+      }
+    }
     setPickerValue(codeInfo(active)?.textContent.replace(/\u200b/g,'').trim().split(/\s/)[0] || '');
   }
   else if (sourceFence) setPickerValue(sourceFence.language);
@@ -130,11 +185,22 @@ function schedulePaint() {
 }
 function paint() {
   frame=0;
+  const raw=block?.isConnected && codeBody(block);
+  if (raw) {
+    positionPicker();
+    // Generated content keeps line numbers out of selections, copies and Markdown.
+    const lines=Math.max(1,raw.textContent.replace(/\n$/,'').split('\n').length);
+    const pre=raw.parentElement;
+    if (pre.dataset.lineCount!==String(lines)) {
+      pre.dataset.lineCount=String(lines);
+      pre.dataset.lineNumbers=Array.from({length:lines},(_,i)=>i+1).join('\n');
+    }
+  }
   if (!CSS.highlights) return;
   for (const name of colors.values()) CSS.highlights.delete(name);
-  if (!block?.isConnected) return;
-  const raw=codeBody(block), preview=block.querySelector(':scope > .vditor-ir__preview > code.hljs');
-  if (!raw || !preview || raw.textContent.trimEnd()!==preview.textContent.trimEnd()) return;
+  if (!raw) return;
+  const preview=block.querySelector(':scope > .vditor-ir__preview > code.hljs');
+  if (!preview || raw.textContent.trimEnd()!==preview.textContent.trimEnd()) return;
   const source=document.createTreeWalker(raw,NodeFilter.SHOW_TEXT);
   const rendered=document.createTreeWalker(preview,NodeFilter.SHOW_TEXT);
   let src=source.nextNode(), offset=0, token;
