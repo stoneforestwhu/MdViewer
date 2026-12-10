@@ -41,7 +41,12 @@
         <span class="grow"></span><button class="mode-btn" data-action="source" title="切换源码模式 (Ctrl+/)"><i data-i="square-code"></i><span>源码</span></button><button class="icon focus-btn" data-action="focus" title="专注模式 (F8)" aria-label="专注模式"><i data-i="scan"></i></button>
       </div>
       <div id="findbar" hidden><i data-i="search"></i><input id="find-query" aria-label="查找正文" placeholder="查找正文"><span id="find-result"></span><button class="icon" data-action="find-prev" aria-label="上一个"><i data-i="chevron-up"></i></button><button class="icon" data-action="find-next" aria-label="下一个"><i data-i="chevron-down"></i></button><button class="icon" data-action="find-close" aria-label="关闭查找"><i data-i="x"></i></button></div>
-      <div class="paper-area"><div id="editor"></div><textarea id="source" hidden spellcheck="false" aria-label="Markdown 源码"></textarea><div id="empty" hidden><img src="/assets/mark.svg" alt=""><h1>开始写作</h1><button class="primary" data-action="new">新建文档</button><button data-action="open">打开文件</button></div></div>
+      <div class="paper-area">
+        <div id="editor"></div>
+        <textarea id="source" hidden spellcheck="false" aria-label="Markdown 源码"></textarea>
+        <div id="source-lines" aria-hidden="true"></div>
+        <div id="empty" hidden><img src="/assets/mark.svg" alt=""><h1>开始写作</h1><button class="primary" data-action="new">新建文档</button><button data-action="open">打开文件</button></div>
+      </div>
     </main>
   </div>
   <footer class="statusbar"><div class="local-status"><span class="status-dot"></span><span id="local-label">本地工作区</span></div><div class="doc-stats"><i data-i="text"></i><span id="word-count">0 字</span><span class="status-divider"></span><span id="read-time">约 1 分钟阅读</span></div><div class="grow"></div>

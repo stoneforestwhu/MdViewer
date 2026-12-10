@@ -1,10 +1,13 @@
 import { $, $$, node, icon, formulaDialog, tableSizeDialog } from './ui.js';
 import { observeImages } from './images.js';
+import { observeFontColors } from './font-colors.js';
+import { sourceLineNumbers } from './source-lines.js';
 import { tableCell, markdownTable, selectContents, editTable } from './tables.js';
 import { codeBlockAt, codeBody, codeInfo, initCodePicker, updateCodePicker } from './code-blocks.js';
 
 let editor, modelText = '', rawText = '', changed, sourceMode = false, headings = [];
 const source = $('#source');
+const updateLineNumbers = sourceLineNumbers(source, $('#source-lines'));
 const foldsByDocument = new Map();
 let collapsed = new Set();
 let activeOutlineButton;
@@ -33,6 +36,7 @@ export function initEditor(onChange) {
       after:()=>{
         editor.vditor.lute.SetImgPathAllowSpace(true);
         observeImages($('.vditor-ir pre[contenteditable]'));
+        observeFontColors(editor.vditor.ir.element);
         $('.vditor-ir pre[contenteditable]').setAttribute('aria-label','Markdown 正文');
         $('.vditor-ir').addEventListener('scroll',highlightOutline,{passive:true});
         source.addEventListener('input',sync);
@@ -58,11 +62,13 @@ export function setText(value, documentId) {
   if (!foldsByDocument.has(documentId)) foldsByDocument.set(documentId, new Set());
   collapsed = foldsByDocument.get(documentId);
   rawText=value;source.value=value;editor.setValue(value,true);modelText=editor.getValue();
+  updateLineNumbers(value);
   $('.vditor-ir').scrollTop=0;source.scrollTop=0;refreshOutline();stats();toolbarState();
 }
 export function sync() {
   const value=sourceMode?source.value:editor.getValue();
   if (sourceMode ? value!==rawText : value!==modelText) {
+    if (sourceMode) updateLineNumbers(value);
     rawText=value;modelText=value;changed(value);refreshOutline();stats();
   }
   return rawText;
@@ -73,6 +79,7 @@ export function toggleSource() {
   if (sourceMode) source.value=rawText;
   else { editor.setValue(rawText,true);modelText=editor.getValue(); }
   source.hidden=!sourceMode;$('#editor').hidden=sourceMode;
+  if (sourceMode) updateLineNumbers(rawText);
   $('[data-action="source"].mode-btn').classList.toggle('active',sourceMode);
   $('[data-action="source"].mode-btn').setAttribute('aria-pressed',String(sourceMode));
   $('#mode-status').replaceChildren(icon(sourceMode?'square-code':'pen-line'),node('span','',sourceMode?'源码模式':'即时编辑'));
