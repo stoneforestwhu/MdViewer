@@ -30,12 +30,22 @@ async function main() {
         return { source:el.scrollHeight, mirror:g.scrollHeight,
           wrapped:g.children[2].getBoundingClientRect().height > lineHeight*2,
           visible:getComputedStyle(g.firstElementChild,'::before').visibility,
+          numbers:[1,10,100].map(n=>{
+            const style=getComputedStyle(g.children[n-1],'::before');
+            return {width:parseFloat(style.width),height:parseFloat(style.height)};
+          }),
+          lineHeight,
           inset:getComputedStyle(el).paddingLeft,mirrorInset:getComputedStyle(g).paddingLeft };
       });
       assert.ok(Math.abs(layout.source-layout.mirror)<=1,JSON.stringify({width,...layout}));
       assert.equal(layout.wrapped,true);
       assert.equal(layout.visible,'visible');
       assert.equal(layout.inset,layout.mirrorInset);
+      for (const [index,number] of layout.numbers.entries()) {
+        assert.ok(Math.abs(number.height-layout.lineHeight)<1,'each number must fit on one visual row');
+        assert.ok(number.width >= (index+1)*layout.numbers[0].width-1);
+        assert.ok(number.width+8 <= parseFloat(layout.inset),'digits must fit inside the gutter');
+      }
       await source.evaluate(el=>{el.scrollTop=el.scrollHeight});
       await page.waitForFunction(()=>Math.abs(document.querySelector('#source').scrollTop-document.querySelector('#source-lines').scrollTop)<1);
     }

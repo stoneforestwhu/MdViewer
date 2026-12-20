@@ -1,14 +1,20 @@
 // Match the textarea's soft wrapping with an inert copy of each logical line.
 // CSS draws a number at the first visual row, including for empty lines.
-export function sourceLineNumbers(source, mirror) {
+export function sourceLineNumbers(mirror) {
+  let source;
   let previous = [];
   function scroll() {
     mirror.scrollTop = source.scrollTop;
   }
-  source.addEventListener('scroll', scroll, { passive:true });
-  new ResizeObserver(scroll).observe(source);
+  const resize = new ResizeObserver(scroll);
+  function attach(field) {
+    resize.disconnect();
+    source = field;
+    source.addEventListener('scroll', scroll, { passive:true });
+    resize.observe(source);
+  }
 
-  return function update(value) {
+  function update(value) {
     if (source.hidden) return;
     const lines = value.split('\n');
     const digits = String(lines.length).length;
@@ -24,5 +30,6 @@ export function sourceLineNumbers(source, mirror) {
     while (mirror.childElementCount > lines.length) mirror.lastElementChild.remove();
     previous = lines;
     scroll();
-  };
+  }
+  return {attach,update};
 }

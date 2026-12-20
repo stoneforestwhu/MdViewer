@@ -6,8 +6,8 @@ import { tableCell, markdownTable, selectContents, editTable } from './tables.js
 import { codeBlockAt, codeBody, codeInfo, initCodePicker, updateCodePicker } from './code-blocks.js';
 
 let editor, modelText = '', rawText = '', changed, sourceMode = false, headings = [];
-const source = $('#source');
-const updateLineNumbers = sourceLineNumbers(source, $('#source-lines'));
+let source = $('#source');
+const lineNumbers = sourceLineNumbers($('#source-lines'));
 const foldsByDocument = new Map();
 let collapsed = new Set();
 let activeOutlineButton;
@@ -39,9 +39,6 @@ export function initEditor(onChange) {
         observeFontColors(editor.vditor.ir.element);
         $('.vditor-ir pre[contenteditable]').setAttribute('aria-label','Markdown 正文');
         $('.vditor-ir').addEventListener('scroll',highlightOutline,{passive:true});
-        source.addEventListener('input',sync);
-        source.addEventListener('selectionchange',toolbarState);
-        source.addEventListener('input',toolbarState);
         initCodePicker(setCodeLanguage);
         // Vditor puts its insertion caret in the fence's language field.
         // The menu, toolbar and keyboard shortcut all invoke this same button.
@@ -58,32 +55,87 @@ export function initEditor(onChange) {
     });
   });
 }
-export function setText(value, documentId) {
+// The editor DOM is rebuilt on a tab switch. Store positions relative to its root.
+export function editorView() {
+  const view = { sourceMode, outlineTop:$('.side-scroll').scrollTop };
+  if (sourceMode) {
+    return {...view, top:source.scrollTop, start:source.selectionStart, end:source.selectionEnd, direction:source.selectionDirection};
+  }
+  view.top = $('.vditor-ir').scrollTop;
+  const root = editor.vditor.ir.element;
+  const selection = window.getSelection();
+  function point(node, offset) {
+    const path = [];
+    while (node !== root) {
+      path.unshift(Array.prototype.indexOf.call(node.parentNode.childNodes,node));
+      node = node.parentNode;
+    }
+    return {path,offset};
+  }
+  if (root.contains(selection.anchorNode) && root.contains(selection.focusNode)) {
+    view.anchor = point(selection.anchorNode,selection.anchorOffset);
+    view.focus = point(selection.focusNode,selection.focusOffset);
+  }
+  return view;
+}
+export function restoreView(view) {
+  const root = editor.vditor.ir.element;
+  const pane = sourceMode ? source : $('.vditor-ir');
+  (sourceMode ? source : root).focus({preventScroll:true});
+  if (sourceMode) {
+    source.setSelectionRange(view?.start || 0,view?.end || 0,view?.direction);
+  } else if (view?.anchor) {
+    function resolve({path,offset}) {
+      const node = path.reduce((parent,index)=>parent?.childNodes[index],root);
+      if (!node) return null;
+      const length = node.nodeType === Node.TEXT_NODE ? node.length : node.childNodes.length;
+      return [node, Math.min(offset,length)];
+    }
+    const anchor = resolve(view.anchor), focus = resolve(view.focus);
+    if (anchor && focus) window.getSelection().setBaseAndExtent(...anchor,...focus);
+  }
+  pane.scrollTop = view?.top || 0;
+  $('.side-scroll').scrollTop = view?.outlineTop || 0;
+  highlightOutline();
+}
+export function setText(value, documentId, view) {
   if (!foldsByDocument.has(documentId)) foldsByDocument.set(documentId, new Set());
   collapsed = foldsByDocument.get(documentId);
+  // Assigning .value alone leaves Chromium's undo commands targeting the next file.
+  const field = source.cloneNode(false);
+  source.replaceWith(field);
+  source = field;
+  source.addEventListener('input',sync);
+  source.addEventListener('selectionchange',toolbarState);
+  source.addEventListener('input',toolbarState);
+  lineNumbers.attach(source);
+  if (view && view.sourceMode !== sourceMode) showSource(view.sourceMode);
   rawText=value;source.value=value;editor.setValue(value,true);modelText=editor.getValue();
-  updateLineNumbers(value);
+  lineNumbers.update(value);
   $('.vditor-ir').scrollTop=0;source.scrollTop=0;refreshOutline();stats();toolbarState();
 }
 export function sync() {
   const value=sourceMode?source.value:editor.getValue();
   if (sourceMode ? value!==rawText : value!==modelText) {
-    if (sourceMode) updateLineNumbers(value);
+    if (sourceMode) lineNumbers.update(value);
     rawText=value;modelText=value;changed(value);refreshOutline();stats();
   }
   return rawText;
 }
 export function toggleSource() {
   sync();
-  sourceMode=!sourceMode;
-  if (sourceMode) source.value=rawText;
+  if (!sourceMode) source.value=rawText;
   else { editor.setValue(rawText,true);modelText=editor.getValue(); }
+  showSource(!sourceMode);
+  if (sourceMode) lineNumbers.update(rawText);
+  focusEditor();refreshOutline();toolbarState();
+}
+function showSource(enabled) {
+  sourceMode=enabled;
   source.hidden=!sourceMode;$('#editor').hidden=sourceMode;
-  if (sourceMode) updateLineNumbers(rawText);
   $('[data-action="source"].mode-btn').classList.toggle('active',sourceMode);
   $('[data-action="source"].mode-btn').setAttribute('aria-pressed',String(sourceMode));
   $('#mode-status').replaceChildren(icon(sourceMode?'square-code':'pen-line'),node('span','',sourceMode?'源码模式':'即时编辑'));
-  focusEditor();refreshOutline();toolbarState();
 }
 function sourceInsert(value) {
   source.focus();document.execCommand('insertText',false,value);sync();

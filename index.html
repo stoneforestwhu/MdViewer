@@ -30,7 +30,9 @@
     <main class="main">
       <div class="document-bar">
         <button class="icon restore-side" data-action="sidebar" aria-label="显示侧栏" title="显示侧栏"><i data-i="panel-left-open"></i></button>
-        <div class="crumb" id="crumb"></div><span class="grow"></span><span class="save-state" id="save-state" role="status"><span></span>已保存</span>
+        <div id="tabs" role="tablist" aria-label="打开的文档"></div>
+        <button class="icon new-tab" data-action="new" title="新建文档 (Ctrl+N)" aria-label="新建文档"><i data-i="plus"></i></button>
+        <span class="grow"></span><span class="save-state" id="save-state" role="status"><span></span>已保存</span>
         <button class="icon doc-options" data-menu="document" aria-label="文档操作" title="文档操作"><i data-i="ellipsis"></i></button>
       </div>
       <div class="toolbar" aria-label="编辑工具栏">

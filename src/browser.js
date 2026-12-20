@@ -54,10 +54,13 @@ async function read(id) {
   if (raw === undefined) throw new Error('文档不存在。');
   return { id, rel: ref?.rel || id, name: ref?.handle.name || id.split('/').at(-1), text: normalize(raw), revision: await revision(raw), eol: raw.includes('\r\n') ? 'CRLF' : 'LF', bom: raw.startsWith('\uFEFF') };
 }
-function fileInput(accept) {
+function fileInput(accept, multiple = false) {
   return new Promise(resolve => {
     const input = document.createElement('input'); input.type = 'file'; input.accept = accept;
-    input.onchange = () => resolve(input.files[0]); input.oncancel = () => resolve(null); input.click();
+    input.multiple = multiple;
+    input.onchange = () => resolve(multiple ? [...input.files] : input.files[0]);
+    input.oncancel = () => resolve(multiple ? [] : null);
+    input.click();
   });
 }
 async function importFile(file) {
@@ -68,6 +71,14 @@ async function importFile(file) {
   store[rel] = await file.text(); persist(); return read(rel);
 }
 const pickerTypes = [{ description: 'Markdown', accept: { 'text/plain': ['.md', '.markdown', '.txt', '.mdown', '.mkd'] } }];
+async function registerHandle(handle) {
+  for (const [id, ref] of disk) {
+    if (ref.handle.name === handle.name && await handle.isSameEntry(ref.handle)) return id;
+  }
+  const id = 'external-' + crypto.randomUUID();
+  disk.set(id, { handle, rel: handle.name });
+  return id;
+}
 function encode(doc) { return (doc.bom ? '\uFEFF' : '') + (doc.eol === 'CRLF' ? doc.text.replace(/\n/g, '\r\n') : doc.text); }
 async function writeHandle(handle, text) { const stream = await handle.createWritable(); await stream.write(text); await stream.close(); }
 export const browserApi = {
@@ -105,10 +116,15 @@ export const browserApi = {
     if (!ref && id==='旅行手记/山间漫步.md' && value==='alpine-lake.jpg') return '/assets/alpine-lake.jpg';
   },
   async open() {
-    if (!window.showOpenFilePicker) return importFile(await fileInput('.md,.markdown,.txt,.mdown,.mkd'));
-    const [handle] = await window.showOpenFilePicker({ types: pickerTypes });
-    const id = 'external-' + crypto.randomUUID();
-    disk.set(id, { handle, rel: handle.name }); return read(id);
+    const files = window.showOpenFilePicker
+      ? await window.showOpenFilePicker({ types: pickerTypes, multiple:true })
+      : await fileInput('.md,.markdown,.txt,.mdown,.mkd', true);
+    const documents = [];
+    for (const file of files) {
+      try { documents.push(file.getFile ? await read(await registerHandle(file)) : await importFile(file)); }
+      catch (error) { documents.push({ error:file.name+'：'+error.message }); }
+    }
+    return documents;
   },
   async folder() {
     if (!window.showDirectoryPicker) throw new Error('当前浏览器不支持选择目录。可使用桌面版或通过「打开文件」导入文档。');
@@ -147,11 +163,13 @@ export const browserApi = {
     else { store[doc.id] = raw; persist(); }
     return revision(raw);
   },
-  async saveAs(doc) {
+  async saveAs(doc, otherIds = []) {
     if (window.showSaveFilePicker) {
       const handle = await window.showSaveFilePicker({ suggestedName:doc.name, types:pickerTypes });
+      const id = await registerHandle(handle);
+      if (otherIds.includes(id)) throw new Error('目标文档已在其他标签页中打开，请先关闭该标签页。');
       await writeHandle(handle, encode(doc));
-      const id = 'external-' + crypto.randomUUID(); disk.set(id, { handle, rel:handle.name }); return read(id);
+      return read(id);
     }
     const a = document.createElement('a'); a.download = doc.name; a.href = URL.createObjectURL(new Blob([encode(doc)], { type:'text/markdown' }));
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); return null;

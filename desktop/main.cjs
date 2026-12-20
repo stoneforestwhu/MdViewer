@@ -18,7 +18,7 @@ let canClose = false;
 const filters = [{ name: 'Markdown 文档', extensions: ['md', 'markdown', 'mdown', 'mkd', 'txt'] }];
 const waitForUi = [];
 let uiReady = false;
-const inputPath = args => args.filter(s => !s.startsWith('-') && files.markdown.test(s)).at(-1);
+const inputPaths = args => args.filter(s => !s.startsWith('-') && files.markdown.test(s));
 let opening = Promise.resolve();
 function openIncoming() {
   opening = opening.then(async () => {
@@ -86,8 +86,13 @@ function handlers() {
   bind('list', library);
   bind('read', id => files.read(id, workspace));
   bind('open', async () => {
-    const { filePaths } = await dialog.showOpenDialog(win, { title: '打开 Markdown 文件', properties: ['openFile'], filters });
-    return filePaths[0] && docFromPath(filePaths[0]);
+    const { filePaths } = await dialog.showOpenDialog(win, { title: '打开 Markdown 文件', properties: ['openFile','multiSelections'], filters });
+    const documents = [];
+    for (const file of filePaths) {
+      try { documents.push(await docFromPath(file)); }
+      catch (error) { documents.push({ error:path.basename(file)+'：'+error.message }); }
+    }
+    return documents;
   });
   bind('drop', file => docFromPath(file));
   bind('folder', async () => {
@@ -114,11 +119,17 @@ function handlers() {
     return docFromPath(file);
   });
   bind('save', doc => files.write(files.locate(doc.id), files.encode(doc), doc.revision));
-  bind('saveAs', async doc => {
+  bind('saveAs', async (doc, otherIds = []) => {
     const { filePath } = await dialog.showSaveDialog(win, { title: '文档另存为', defaultPath: path.join(path.dirname(files.locate(doc.id)), doc.name), filters });
     if (!filePath) return;
-    await files.write(filePath, files.encode(doc));
-    return files.read(files.register(filePath), workspace);
+    const target = await fs.realpath(filePath).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      return filePath;
+    });
+    const id = files.register(target);
+    if (otherIds.includes(id)) throw new Error('目标文档已在其他标签页中打开，请先关闭该标签页。');
+    await files.write(target, files.encode(doc), id === doc.id ? doc.revision : undefined);
+    return files.read(id, workspace);
   });
   bind('attach', async (id, frontMatter) => {
     const { filePaths } = await dialog.showOpenDialog(win, { title: '插入图片', properties: ['openFile'], filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif'] }] });
@@ -191,21 +202,20 @@ function createWindow() {
   win.once('ready-to-show', () => win.show());
   win.loadURL('mdreader://editor/index.html');
 }
-const launchFile = inputPath(process.argv.slice(app.isPackaged ? 1 : 2));
-initialFile = launchFile ? path.resolve(launchFile) : null;
-if (!app.requestSingleInstanceLock({file:initialFile})) app.quit();
+const launchFiles = inputPaths(process.argv.slice(app.isPackaged ? 1 : 2)).map(file => path.resolve(file));
+initialFile = launchFiles[0];
+waitForUi.push(...launchFiles.slice(1));
+if (!app.requestSingleInstanceLock({files:launchFiles})) app.quit();
 else {
   app.on('second-instance', (_e, args, cwd, data) => {
     if (win) {
       if (win.isMinimized()) win.restore();
       win.show();win.focus();
     }
-    const file = typeof data?.file === 'string' ? data.file : inputPath(args);
-    if (file) {
-      // A second launch can arrive before setup creates the first window.
-      waitForUi.push(path.resolve(cwd, file));
-      if (uiReady) openIncoming();
-    }
+    const incoming = data?.files ?? (data?.file ? [data.file] : inputPaths(args));
+    // A second launch can arrive before setup creates the first window.
+    for (const file of incoming) waitForUi.push(path.resolve(cwd, file));
+    if (uiReady) openIncoming();
   });
   app.whenReady().then(async () => {
     await setup();

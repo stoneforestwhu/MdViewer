@@ -123,13 +123,23 @@ async function main() {
     const nextExit=once(next,'exit');
     await p.waitForFunction(()=>document.title==='再次打开 中文 空格.md · 纸间',null,{timeout:60000});
     assert.equal((await nextExit)[0],0);
+    assert.deepEqual(await p.getByRole('tab').allInnerTexts(),['离线测试.md','再次打开 中文 空格.md']);
+    await p.keyboard.press('Control+Shift+Tab');
+    await p.waitForFunction(()=>document.title==='离线测试.md · 纸间');
+    assert.match(await p.locator('#source').inputValue(),/保存成功/);
+    const number = await p.locator('#source-lines > div').nth(9).evaluate(row=>{
+      const css = getComputedStyle(row,'::before');
+      return {height:parseFloat(css.height),line:parseFloat(css.lineHeight)};
+    });
+    assert.ok(Math.abs(number.height-number.line)<1,'two-digit line numbers must stay on one row');
+    await p.getByRole('tab',{name:'再次打开 中文 空格.md'}).click();
     // A shared extraction directory used to remove the running app's resources here.
     assert.ok((await fs.stat(archivePath)).isFile());
     await p.keyboard.press('Control+/');
     await p.waitForFunction(()=>document.querySelector('.vditor-ir img')?.naturalWidth===256);
     assert.deepEqual(await fs.readdir(cache,{recursive:true}),runtimeFiles,'second launch reuses cached runtime');
     assert.equal((await fs.stat(archivePath)).mtimeMs,firstWrite);
-    console.log('PASS opening a second file while running, Chinese/spaces and cache reuse');
+    console.log('PASS multi-document tabs, source line numbers, Chinese/spaces and cache reuse');
     await close(p);
     console.log('PASS isolated single EXE, offline resources, document open/save, runtime cleanup');
     const moved=path.join(temp,'移动后');

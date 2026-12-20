@@ -52,7 +52,7 @@ async function read(id, root) {
   const inWorkspace = within(root, file);
   const volumePath = path.relative(path.parse(file).root, path.dirname(file));
   const imageDirectory = slash(volumePath).split('/').filter(Boolean).map(encodeURIComponent).join('/');
-  return { id, name: path.basename(file), rel: inWorkspace ? slash(path.relative(root, file)) : path.basename(file),
+  return { id, path:file, name: path.basename(file), rel: inWorkspace ? slash(path.relative(root, file)) : path.basename(file),
     text: raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n'), revision: stamp(bytes),
     bom: raw.startsWith('\uFEFF'), eol: raw.includes('\r\n') ? 'CRLF' : 'LF', imageDirectory };
 }

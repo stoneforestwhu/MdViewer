@@ -5,7 +5,7 @@ const packager = require('@electron/packager');
 const pkg = require('../package.json');
 const root = path.resolve(__dirname, '..');
 const version = pkg.devDependencies.electron;
-async function build(outputDirectory = path.join(root,'release')) {
+async function build(outputDirectory = path.join(root,'release'), executableName = '纸间') {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'mdreader-package-'));
   try {
     for (const name of ['assets','src','desktop','index.html']) await fs.cp(path.join(root,name),path.join(tmp,name),{recursive:true});
@@ -22,10 +22,10 @@ async function build(outputDirectory = path.join(root,'release')) {
       const parent=path.join(cache,dir);
       if(await fs.stat(path.join(parent,'electron-v'+version+'-win32-x64.zip')).then(s=>s.isFile()).catch(()=>false)){zipDir=parent;break;}
     }
-    const output=await packager({dir:tmp,out:outputDirectory,name:'MdReader',executableName:'纸间',platform:'win32',arch:'x64',
+    const output=await packager({dir:tmp,out:outputDirectory,name:'MdReader',executableName,platform:'win32',arch:'x64',
       electronVersion:version,electronZipDir:zipDir,icon:path.join(root,'assets/icon.ico'),asar:true,prune:false,overwrite:true,
       win32metadata:{CompanyName:'MdReader',FileDescription:'纸间 Markdown 编辑器',ProductName:'纸间'}});
-    console.log(path.join(output[0],'纸间.exe'));
+    console.log(path.join(output[0],executableName+'.exe'));
     return output[0];
   } finally {
     if(path.dirname(tmp)===os.tmpdir()&&path.basename(tmp).startsWith('mdreader-package-'))await fs.rm(tmp,{recursive:true,force:true});
