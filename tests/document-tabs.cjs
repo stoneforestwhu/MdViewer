@@ -38,7 +38,7 @@ async function main() {
     await press('Control+/');
     await source.fill(original+'来自第一份\n');
     await source.evaluate(el=>{el.setSelectionRange(300,304);el.scrollTop=550;});
-    await press('Control+o');
+    await press('Control+Alt+o');
     await p.waitForFunction(()=>document.querySelectorAll('[role=tab]').length===3);
     assert.deepEqual(await tabs.allInnerTexts(),['第一份.md','另一份.md','第一份.md']);
     assert.notEqual(await tabs.first().getAttribute('title'),await tabs.last().getAttribute('title'));

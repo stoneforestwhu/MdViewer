@@ -1,9 +1,9 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 const api = {};
-for (const name of ['init', 'ready', 'list', 'read', 'open', 'folder', 'new', 'save', 'saveAs', 'attach', 'imageRoot', 'defaultApps', 'reveal', 'link', 'window', 'closed', 'print']) {
+for (const name of ['init', 'ready', 'list', 'read', 'release', 'open', 'folder', 'new', 'save', 'saveAs', 'attach', 'imageRoot', 'defaultApps', 'reveal', 'link', 'window', 'closed', 'print']) {
   api[name] = (...args) => ipcRenderer.invoke('mdreader:' + name, ...args);
 }
-api.dropFile = file => ipcRenderer.invoke('mdreader:drop', webUtils.getPathForFile(file));
+api.dropFile = (file, asTab) => ipcRenderer.invoke('mdreader:drop', webUtils.getPathForFile(file), asTab);
 api.onClosing = callback => ipcRenderer.on('mdreader:closing', () => callback());
-api.onIncoming = callback => ipcRenderer.on('mdreader:incoming', (_event, doc) => callback(doc));
+api.onActivate = callback => ipcRenderer.on('mdreader:activate', (_event, id) => callback(id));
 contextBridge.exposeInMainWorld('nativeMdReader', api);

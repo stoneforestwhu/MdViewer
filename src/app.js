@@ -165,8 +165,10 @@ function cycleTab(step) {
 function openDocuments(documents) {
   let next;
   for (const doc of documents) {
+    if (!doc) continue;
     if (doc.error) { failure(doc.error); continue; }
-    next = tabs.find(tab=>tab.doc.id===doc.id);
+    next = tabs.find(tab=>tab.doc.id===(doc.activateId || doc.id));
+    if (doc.activateId) continue;
     if (!next) {
       next = createTab(doc);
       tabs.push(next);
@@ -186,6 +188,7 @@ async function closeTab(tab) {
   const index = tabs.indexOf(tab);
   if (index<0 || !await mayClose(tab)) return;
   clearTimeout(tab.timer);
+  if (native) await native.release(tab.doc.id);
   tab.element.remove();
   tabs.splice(index,1);
   if (tab===active) activate(tabs[index] || tabs.at(-1) || null);
@@ -211,14 +214,14 @@ async function firstDoc() {
   const items=library.items.filter(x=>x.kind==='file'),last=localStorage.getItem('mdreader.last.'+library.name);
   const first=items.find(x=>x.rel===last)||items.find(x=>x.rel==='旅行手记/山间漫步.md')||items[0];
   if (first) await chooseDoc(first.id);
-  else activate(null);
+  if (!active) activate(null);
 }
 async function newDoc() {
   const name = await promptName();
   if (name) openDocuments([await api.new(name,active?.doc.id)]);
 }
-async function openDoc() {
-  openDocuments(await api.open());
+async function openDoc(asTab = false) {
+  openDocuments(await api.open(asTab));
 }
 async function openFolder() {
   if (!await mayCloseAll()) return;
@@ -239,6 +242,7 @@ async function reload() {
   notify('已重新载入');
 }
 const shortcuts=[['新建文档','Ctrl + N'],['打开文件','Ctrl + O'],['切换标签页','Ctrl + Tab / Ctrl + Shift + Tab'],['关闭标签页','Ctrl + W'],['打开文件夹','Ctrl + Shift + O'],['保存','Ctrl + S'],['另存为','Ctrl + Shift + S'],['查找文档','Ctrl + K'],['查找正文','Ctrl + F'],['加粗 / 斜体','Ctrl + B / I'],['插入表格','Ctrl + M'],['源码模式','Ctrl + /'],['切换侧栏','Ctrl + Shift + L'],['专注模式','F8']];
+if (native) shortcuts.splice(2,0,['新建窗口','Ctrl + Shift + N'],['在新标签页中打开','Ctrl + Alt + O']);
 function keys() {return showDialog('键盘快捷键',body=>shortcuts.forEach(([title,key])=>{const row=node('div','key-row');row.append(node('span','',title),node('kbd','',key));body.append(row);}));}
 function settings(imagesOnly = false) {
   const doc = active?.doc;
@@ -291,7 +295,16 @@ function settings(imagesOnly = false) {
 const menus={
   table:[['row-before','在上方插入行'],['row-after','在下方插入行'],['row-delete','删除当前行'],null,['col-before','在左侧插入列'],['col-after','在右侧插入列'],['col-delete','删除当前列']],
   insert:[[':table','表格','Ctrl+M'],[':code','代码块'],null,['inline-math','行内公式…'],['block-math','公式块…'],null,[':link','链接'],['image','图片…']],
-  file:[['new','新建文档','Ctrl+N'],['open','打开文件…','Ctrl+O'],['folder','打开文件夹…','Ctrl+Shift+O'],...(native?[['reveal','在资源管理器中显示工作区']]:[]),null,['save','保存','Ctrl+S'],['save-as','另存为…','Ctrl+Shift+S'],['close-tab','关闭标签页','Ctrl+W'],null,['print','打印 / 导出 PDF…','Ctrl+P']],
+  file:[
+    ['new','新建文档','Ctrl+N'],
+    ...(native ? [['new-window','新建窗口','Ctrl+Shift+N']] : []),
+    ['open','打开文件…','Ctrl+O'],
+    ...(native ? [['open-tab','在新标签页中打开…','Ctrl+Alt+O']] : []),
+    ['folder','打开文件夹…','Ctrl+Shift+O'],
+    ...(native ? [['reveal','在资源管理器中显示工作区']] : []),
+    null,['save','保存','Ctrl+S'],['save-as','另存为…','Ctrl+Shift+S'],['close-tab','关闭标签页','Ctrl+W'],
+    null,['print','打印 / 导出 PDF…','Ctrl+P']
+  ],
   edit:[[':undo','撤销','Ctrl+Z'],[':redo','重做','Ctrl+Y'],null,['find','查找正文','Ctrl+F'],['quick','查找文档','Ctrl+K']],
   paragraph:[[':p','正文'],...Array.from({length:6},(_,i)=>[':h'+(i+1),'标题 '+(i+1)]),null,[':list','无序列表'],[':ordered-list','有序列表'],[':check','任务列表'],[':quote','引用'],[':code','代码块'],[':table','表格'],[':line','分隔线']],
   format:[[':bold','加粗','Ctrl+B'],[':italic','斜体','Ctrl+I'],[':strike','删除线'],[':inline-code','行内代码'],[':link','链接'],['image','图片…'],['image-root','图片根目录…']],
@@ -324,7 +337,9 @@ async function act(key) {
   if(key.startsWith(':')){if(doc)return format(key.slice(1));return;}
   switch(key) {
     case 'new':return newDoc();
+    case 'new-window':return native.window('new');
     case 'open':return openDoc();
+    case 'open-tab':return openDoc(true);
     case 'close-tab':if(active)return closeTab(active);return;
     case 'next-tab':return cycleTab(1);
     case 'prev-tab':return cycleTab(-1);
@@ -349,7 +364,7 @@ async function act(key) {
     case 'find-close':closeFind();focusEditor();return;
   }
 }
-const switching=new Set(['new','open','folder','save-as','quick','reload','close-tab','next-tab','prev-tab']);
+const switching=new Set(['new','open','open-tab','folder','save-as','quick','reload','close-tab','next-tab','prev-tab']);
 const dispatch=key=>run(()=>switching.has(key)?switchDocument(()=>act(key)):act(key));
 document.addEventListener('mousedown',e=>{if(e.target.closest('.toolbar button,.popup button,.app-menus button,.doc-tab button'))e.preventDefault();});
 document.addEventListener('contextmenu',e=>{
@@ -394,22 +409,30 @@ document.addEventListener('keydown',e=>{
   }
   const map={w:'close-tab',tab:e.shiftKey?'prev-tab':'next-tab',n:'new',o:e.shiftKey?'folder':'open',s:e.shiftKey?'save-as':'save',k:'quick',f:'find','/':'source',p:'print',m:e.shiftKey?null:':table',l:e.shiftKey?'sidebar':null};
   let action=mod&&!e.altKey?map[key]:null;if(e.key==='F8')action='focus';
+  if (native && mod && e.shiftKey && !e.altKey && key==='n') action='new-window';
+  if (native && mod && !e.shiftKey && e.altKey && key==='o') action='open-tab';
   if(mod&&isSource()&&['b','i'].includes(key))action=key==='b'?':bold':':italic';
   if(action){e.preventDefault();e.stopPropagation();dispatch(action);}
 },true);
 $('#find-query').oninput=()=>findInDocument(1,true);
 $('#find-query').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();findInDocument(e.shiftKey?-1:1);}};
 $('#dialog').addEventListener('click',e=>{if(e.target===$('#dialog')){const rect=e.target.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)e.target.close();}});
-document.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();});
+document.addEventListener('dragover',e=>{
+  if (e.dataTransfer.types.includes('Files')) {
+    e.preventDefault();
+    e.dataTransfer.dropEffect='copy';
+  }
+});
 document.addEventListener('drop',event=>{
   const files = [...event.dataTransfer.files].filter(file=>/\.(md|markdown|mdown|mkd|txt)$/i.test(file.name));
+  const asTab = event.shiftKey;
   if (!files.length) return;
   event.preventDefault();
   event.stopImmediatePropagation();
   run(()=>switchDocument(async()=>{
     const documents = [];
     for (const file of files) {
-      try { documents.push(await api.dropFile(file)); }
+      try { documents.push(await api.dropFile(file,asTab)); }
       catch (error) { failure(error); }
     }
     openDocuments(documents);
@@ -421,7 +444,10 @@ if(native){
     if ($('#dialog').open) $('#dialog').close();
     run(()=>switchDocument(async()=>{if(await mayCloseAll())await native.closed();}));
   });
-  native.onIncoming(value=>run(()=>switchDocument(()=>openDocuments([value]))));
+  native.onActivate(id=>{
+    const tab = tabs.find(item=>item.doc.id===id);
+    if (tab) switchTo(tab);
+  });
 }else{
   $('#local-label').textContent='浏览器工作区';
   window.addEventListener('beforeunload',event=>{

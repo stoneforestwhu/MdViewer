@@ -118,28 +118,29 @@ async function main() {
     const firstWrite=(await fs.stat(archivePath)).mtimeMs;
     const nextFile=path.join(notes,'再次打开 中文 空格.md');
     await fs.writeFile(nextFile,'# 第二份文档\n\n![图片](示例.png)\n');
+    const opened=p.context().waitForEvent('page',{timeout:60000});
     const next=spawn(executable,[nextFile],{env:testEnv,stdio:'ignore'});
     extraChildren.push(next);
     const nextExit=once(next,'exit');
-    await p.waitForFunction(()=>document.title==='再次打开 中文 空格.md · 纸间',null,{timeout:60000});
+    const second=await opened;
+    await second.waitForFunction(()=>document.title==='再次打开 中文 空格.md · 纸间',null,{timeout:60000});
     assert.equal((await nextExit)[0],0);
-    assert.deepEqual(await p.getByRole('tab').allInnerTexts(),['离线测试.md','再次打开 中文 空格.md']);
-    await p.keyboard.press('Control+Shift+Tab');
-    await p.waitForFunction(()=>document.title==='离线测试.md · 纸间');
+    assert.deepEqual(await p.getByRole('tab').allInnerTexts(),['离线测试.md']);
+    assert.deepEqual(await second.getByRole('tab').allInnerTexts(),['再次打开 中文 空格.md']);
     assert.match(await p.locator('#source').inputValue(),/保存成功/);
     const number = await p.locator('#source-lines > div').nth(9).evaluate(row=>{
       const css = getComputedStyle(row,'::before');
       return {height:parseFloat(css.height),line:parseFloat(css.lineHeight)};
     });
     assert.ok(Math.abs(number.height-number.line)<1,'two-digit line numbers must stay on one row');
-    await p.getByRole('tab',{name:'再次打开 中文 空格.md'}).click();
     // A shared extraction directory used to remove the running app's resources here.
     assert.ok((await fs.stat(archivePath)).isFile());
-    await p.keyboard.press('Control+/');
-    await p.waitForFunction(()=>document.querySelector('.vditor-ir img')?.naturalWidth===256);
+    await second.waitForFunction(()=>document.querySelector('.vditor-ir img')?.naturalWidth===256);
     assert.deepEqual(await fs.readdir(cache,{recursive:true}),runtimeFiles,'second launch reuses cached runtime');
     assert.equal((await fs.stat(archivePath)).mtimeMs,firstWrite);
-    console.log('PASS multi-document tabs, source line numbers, Chinese/spaces and cache reuse');
+    await Promise.all([second.waitForEvent('close'),second.locator('[data-win="close"]').click()]);
+    assert.equal(await p.title(),'离线测试.md · 纸间');
+    console.log('PASS separate windows, source line numbers, Chinese/spaces and cache reuse');
     await close(p);
     console.log('PASS isolated single EXE, offline resources, document open/save, runtime cleanup');
     const moved=path.join(temp,'移动后');
